@@ -23,11 +23,40 @@ pub struct Solid {
     pub min: Vec3,
     pub max: Vec3,
     pub surface: Surface,
+    /// Which breakable piece of the level this is, if any.
+    pub piece: Option<u8>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum PieceKind {
+    Glass,
+    Wall,
+    Bridge,
+}
+
+/// Part of the level that is either whole or gone. Its number is its place in
+/// [`Level::pieces`].
+#[derive(Clone, Copy, Debug)]
+pub struct Piece {
+    pub kind: PieceKind,
+    pub min: Vec3,
+    pub max: Vec3,
+}
+
+impl Piece {
+    pub fn health(&self) -> f32 {
+        match self.kind {
+            // Two nails or a few pellets.
+            PieceKind::Glass => 15.0,
+            // Two rockets, or a long burst of anything else.
+            PieceKind::Wall | PieceKind::Bridge => 180.0,
+        }
+    }
 }
 
 impl Solid {
     pub fn new(min: Vec3, max: Vec3, surface: Surface) -> Self {
-        Self { min, max, surface }
+        Self { min, max, surface, piece: None }
     }
 }
 
@@ -57,6 +86,7 @@ pub struct Pickup {
 pub struct Hit {
     pub t: f32,
     pub normal: Vec3,
+    pub piece: Option<u8>,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -65,6 +95,9 @@ pub struct Level {
     pub spawns: Vec<Spawn>,
     pub pickups: Vec<Pickup>,
     pub waypoints: Vec<Vec3>,
+    pub pieces: Vec<Piece>,
+    /// One bit per piece: set when it is broken and no longer there.
+    pub broken: u32,
 }
 
 /// Entry point of a segment into a box: `(fraction, normal)`.
@@ -96,15 +129,31 @@ impl Level {
         Self { solids, ..Default::default() }
     }
 
+    /// Adds a breakable box.
+    pub fn add_piece(&mut self, min: Vec3, max: Vec3, kind: PieceKind) {
+        let surface = match kind {
+            PieceKind::Glass | PieceKind::Wall => Surface::Wall,
+            PieceKind::Bridge => Surface::Bridge,
+        };
+        let piece = Some(self.pieces.len() as u8);
+        self.solids.push(Solid { piece, ..Solid::new(min, max, surface) });
+        self.pieces.push(Piece { kind, min, max });
+        assert!(self.pieces.len() <= 32, "a level has room for 32 breakable pieces");
+    }
+
+    /// Everything that is there right now.
+    pub fn standing(&self) -> impl Iterator<Item = &Solid> {
+        self.solids.iter().filter(|s| s.piece.is_none_or(|p| self.broken >> p & 1 == 0))
+    }
+
     /// Moves a box with half-size `half` along `delta` and returns the first contact.
     pub fn sweep(&self, from: Vec3, delta: Vec3, half: Vec3) -> Option<Hit> {
         let (low, high) = (from.min(from + delta) - half, from.max(from + delta) + half);
-        self.solids
-            .iter()
+        self.standing()
             .filter(|s| s.min.cmple(high).all() && s.max.cmpge(low).all())
-            .filter_map(|s| segment_box(from, delta, s.min - half, s.max + half))
-            .min_by(|a, b| a.0.total_cmp(&b.0))
-            .map(|(t, normal)| Hit { t, normal })
+            .filter_map(|s| Some((segment_box(from, delta, s.min - half, s.max + half)?, s.piece)))
+            .min_by(|a, b| a.0.0.total_cmp(&b.0.0))
+            .map(|((t, normal), piece)| Hit { t, normal, piece })
     }
 
     /// Distance to the first solid along unit vector `dir`, up to `max`.
@@ -117,9 +166,7 @@ impl Level {
     }
 
     pub fn overlaps(&self, pos: Vec3, half: Vec3) -> bool {
-        self.solids
-            .iter()
-            .any(|s| (s.min - half).cmplt(pos).all() && (s.max + half).cmpgt(pos).all())
+        self.standing().any(|s| (s.min - half).cmplt(pos).all() && (s.max + half).cmpgt(pos).all())
     }
 
     /// The plain test level: a central tower, bridges to two side galleries,
@@ -251,15 +298,27 @@ impl Level {
         add([3.0, 10.0], [12.0, 12.5], [-4.0, 4.0], Roof);
 
         // Front wall with a tall door; the east wall has a street door and a gallery door.
-        add([-10.0, -2.5], [0.0, 12.0], [19.0, 20.0], Wall);
+        // Gaps are left for the breakable pieces, which are added at the end.
+        add([-10.0, -8.6], [0.0, 12.0], [19.0, 20.0], Wall);
+        add([-8.6, -6.4], [0.0, 5.4], [19.0, 20.0], Wall);
+        add([-8.6, -6.4], [9.5, 12.0], [19.0, 20.0], Wall);
+        add([-6.4, -2.5], [0.0, 12.0], [19.0, 20.0], Wall);
         add([2.5, 10.0], [0.0, 12.0], [19.0, 20.0], Wall);
         add([-2.5, 2.5], [6.0, 12.0], [19.0, 20.0], Wall);
-        add([9.0, 10.0], [0.0, 12.0], [2.5, 19.0], Wall);
+        add([9.0, 10.0], [0.0, 12.0], [2.5, 5.4], Wall);
+        add([9.0, 10.0], [0.0, 5.4], [5.4, 7.6], Wall);
+        add([9.0, 10.0], [9.5, 12.0], [5.4, 7.6], Wall);
+        add([9.0, 10.0], [0.0, 12.0], [7.6, 7.8], Wall);
+        add([9.0, 10.0], [3.2, 12.0], [7.8, 10.8], Wall);
+        add([9.0, 10.0], [0.0, 12.0], [10.8, 19.0], Wall);
         add([9.0, 10.0], [4.0, 12.0], [-2.5, 2.5], Wall);
         add([9.0, 10.0], [0.0, 12.0], [-6.0, -2.5], Wall);
         add([9.0, 10.0], [0.0, 5.0], [-9.0, -6.0], Wall);
         add([9.0, 10.0], [8.5, 12.0], [-9.0, -6.0], Wall);
-        add([9.0, 10.0], [0.0, 12.0], [-19.0, -9.0], Wall);
+        add([9.0, 10.0], [0.0, 12.0], [-19.0, -14.1], Wall);
+        add([9.0, 10.0], [0.0, 5.4], [-14.1, -11.9], Wall);
+        add([9.0, 10.0], [9.5, 12.0], [-14.1, -11.9], Wall);
+        add([9.0, 10.0], [0.0, 12.0], [-11.9, -9.0], Wall);
         // Four towers and two gables stand on the roof.
         add([6.0, 10.0], [12.5, 25.0], [16.0, 20.0], Wall);
         add([-10.0, -6.0], [12.5, 25.0], [16.0, 20.0], Wall);
@@ -277,9 +336,13 @@ impl Level {
         add([-1.6, 1.6], [0.0, 1.0], [10.0, 11.6], Platform);
 
         // Side block: a terrace at gallery height and a taller house behind it.
-        add([20.0, 30.0], [0.0, 5.0], [-12.0, 12.0], House);
+        // A sealed tunnel runs through the terrace.
+        add([20.0, 25.5], [0.0, 5.0], [-12.0, 12.0], House);
+        add([25.5, 28.5], [3.2, 5.0], [-12.0, 12.0], House);
+        add([28.5, 30.0], [0.0, 5.0], [-12.0, 12.0], House);
         add([30.0, 40.0], [0.0, 9.0], [-12.0, 12.0], House);
-        add([10.0, 20.0], [4.6, 5.0], [-9.0, -6.0], Bridge);
+        add([10.0, 11.5], [4.6, 5.0], [-9.0, -6.0], Bridge);
+        add([18.5, 20.0], [4.6, 5.0], [-9.0, -6.0], Bridge);
         add([17.0, 20.0], [0.0, 5.0], [0.0, 2.0], Stairs);
         for i in 0..9 {
             let i = i as f32;
@@ -320,6 +383,22 @@ impl Level {
         add([13.5, 15.0], [0.0, 1.5], [-18.0, -15.0], Crate);
         add([27.0, 31.0], [0.0, 1.9], [17.0, 18.5], Crate);
 
+        for (x, y, z, kind) in [
+            // Windows of the gallery.
+            ([9.0, 10.0], [5.4, 9.5], [5.4, 7.6], PieceKind::Glass),
+            ([9.0, 10.0], [5.4, 9.5], [-14.1, -11.9], PieceKind::Glass),
+            ([-8.6, -6.4], [5.4, 9.5], [19.0, 20.0], PieceKind::Glass),
+            // From the aisle to the street, and both ends of the tunnel.
+            ([9.0, 10.0], [0.0, 3.2], [7.8, 10.8], PieceKind::Wall),
+            ([25.5, 28.5], [0.0, 3.2], [11.0, 12.0], PieceKind::Wall),
+            ([25.5, 28.5], [0.0, 3.2], [-12.0, -11.0], PieceKind::Wall),
+            // From the gallery to the terrace.
+            ([11.5, 18.5], [4.6, 5.0], [-9.0, -6.0], PieceKind::Bridge),
+        ] {
+            level.add_piece(vec3(x[0], y[0], z[0]), vec3(x[1], y[1], z[1]), kind);
+            level.add_piece(vec3(-x[1], y[0], -z[1]), vec3(-x[0], y[1], -z[0]), kind);
+        }
+
         use std::f32::consts::{FRAC_PI_2, PI};
         let stand = |x: f32, floor: f32, z: f32| vec3(x, floor + crate::HALF.y + 0.01, z);
         use PickupKind::*;
@@ -349,6 +428,7 @@ impl Level {
                 (5.0, 0.0, 34.0, Health),
                 (12.5, 0.0, 14.0, Health),
                 (0.0, 0.0, 24.0, Shells),
+                (27.0, 0.0, 0.0, Armor),
             ] {
                 level.pickups.push(Pickup { pos: vec3(x * s, y + 0.6, z * s), kind });
             }
@@ -403,6 +483,18 @@ impl Level {
                 (-28.5, 0.0, 28.5),
                 (-35.5, 0.0, 35.5),
                 (-28.5, 0.0, 20.5),
+                // Beside the breakable pieces, and inside the tunnel.
+                (7.5, 5.0, 6.5),
+                (7.5, 5.0, -13.0),
+                (12.5, 0.0, 6.5),
+                (-7.5, 0.0, 22.8),
+                (7.5, 0.0, 9.3),
+                (12.0, 0.0, 9.3),
+                (27.0, 0.0, 14.0),
+                (27.0, 0.0, 8.0),
+                (27.0, 0.0, 0.0),
+                (27.0, 0.0, -8.0),
+                (27.0, 0.0, -14.0),
             ] {
                 level.waypoints.push(stand(x * s, y, z * s));
             }

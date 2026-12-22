@@ -189,3 +189,76 @@ fn leaving_is_safe_at_any_time() {
     m.remove_player(A);
     steps(&mut m, 200);
 }
+
+/// The duel with a breakable wall across the line of fire, 2 m from A.
+fn walled_duel(kind: PieceKind) -> Match {
+    let mut level = duel().level;
+    level.add_piece(vec3(-3.0, 0.0, -2.5), vec3(3.0, 4.0, -2.0), kind);
+    let mut m = Match::new(level);
+    m.add_player(A, "A".into(), false);
+    m.add_player(B, "B".into(), false);
+    m.step();
+    place(&mut m, A, vec3(0.0, 0.0, 2.0));
+    place(&mut m, B, vec3(0.0, 0.0, -5.0));
+    m
+}
+
+#[test]
+fn every_weapon_breaks_every_kind_of_piece() {
+    for kind in [PieceKind::Glass, PieceKind::Wall, PieceKind::Bridge] {
+        for weapon in Weapon::ALL {
+            let mut m = walled_duel(kind);
+            m.set_cmd(A, fire(weapon), 0.0);
+            let mut events = Vec::new();
+            for _ in 0..ticks(5.0) {
+                m.player_mut(A).unwrap().state.health = MAX_HEALTH;
+                m.player_mut(A).unwrap().state.pos = vec3(0.0, HALF.y + 0.001, 2.0);
+                events.extend(m.step());
+            }
+            let broke = events.iter().filter(|e| **e == GameEvent::Broke { piece: 0 }).count();
+            assert_eq!(broke, 1, "{weapon:?} against {kind:?}");
+            assert_eq!(m.level.broken, 1);
+        }
+    }
+}
+
+#[test]
+fn a_piece_blocks_until_it_breaks_and_returns_with_the_next_match() {
+    let mut m = walled_duel(PieceKind::Wall);
+    let (a, b) = (vec3(0.0, 1.0, 2.0), vec3(0.0, 1.0, -5.0));
+    assert!(!m.level.line_of_sight(a, b));
+    m.damage_piece(0, 100.0);
+    assert_eq!((m.cracked(), m.level.broken), (1, 0));
+    assert!(!m.level.line_of_sight(a, b));
+    m.damage_piece(0, 100.0);
+    assert!(m.level.line_of_sight(a, b));
+    assert!(m.level.sweep(a, b - a, HALF).is_none());
+    // Someone stands where the wall was when the match ends.
+    place(&mut m, A, vec3(0.0, 0.0, -2.25));
+    let events = steps(&mut m, MATCH_TICKS + ticks(11.0));
+    assert!(events.contains(&GameEvent::MatchStarted));
+    assert_eq!((m.cracked(), m.level.broken), (0, 0));
+    assert!(!m.level.line_of_sight(a, b));
+    for p in m.players() {
+        assert!(!m.level.overlaps(p.state.pos, HALF), "{} is inside the wall", p.name);
+    }
+}
+
+#[test]
+fn another_wall_shields_a_piece_from_an_explosion() {
+    let boom = |shielded: bool| {
+        let mut m = walled_duel(PieceKind::Glass);
+        if shielded {
+            let wall = Solid::new(vec3(-3.0, 0.0, -1.9), vec3(3.0, 4.0, -1.5), Surface::Wall);
+            m.level.solids.push(wall);
+        }
+        // Straight down, so that only the splash can reach the glass.
+        place(&mut m, A, vec3(0.0, 0.0, -0.5));
+        let down = PlayerCmd { pitch: -1.5, ..fire(Weapon::Rocket) };
+        m.set_cmd(A, down, 0.0);
+        steps(&mut m, 20);
+        m.level.broken
+    };
+    assert_eq!(boom(false), 1);
+    assert_eq!(boom(true), 0);
+}

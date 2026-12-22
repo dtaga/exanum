@@ -5,6 +5,7 @@
 
 mod art;
 mod audio;
+mod breakage;
 mod city;
 mod effects;
 mod hud;
@@ -45,6 +46,7 @@ fn main() {
             art::plugin,
             world::plugin,
             city::plugin,
+            breakage::plugin,
             weather::plugin,
             audio::plugin,
             play::plugin,

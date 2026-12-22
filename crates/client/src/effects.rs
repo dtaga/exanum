@@ -19,7 +19,8 @@ pub fn plugin(app: &mut App) {
             (show_firing, face_camera).after(CameraMoved).before(TransformSystems::Propagate),
         )
         .add_systems(OnExit(Screen::Game), clear)
-        .add_observer(explode);
+        .add_observer(explode)
+        .add_observer(raise_dust);
 }
 
 #[derive(Resource)]
@@ -31,6 +32,10 @@ pub struct Explode {
     pub pos: Vec3,
     pub big: bool,
 }
+
+/// A cloud of dust rises here.
+#[derive(Event)]
+pub struct Dust(pub Vec3);
 
 #[derive(Resource)]
 struct Kit {
@@ -181,6 +186,21 @@ fn explode(
             at.with_scale(size),
         ));
     }
+}
+
+fn raise_dust(on: On<Dust>, mut commands: Commands, kit: Res<Kit>, art: Option<Res<Art>>) {
+    let Some(art) = art else { return };
+    // Where it is decides how it moves, which is random enough.
+    let roll = on.0.dot(Vec3::new(7.1, 3.3, 5.7));
+    let vel = Vec3::new(roll.sin(), 0.5, roll.cos()) * 1.4;
+    commands.spawn((
+        Particle { vel, ..still(1.3, Vec3::splat(1.5), Vec3::ZERO) },
+        Card(roll),
+        Mesh3d(kit.card.clone()),
+        MeshMaterial3d(art.material("puff_smoke")),
+        NotShadowCaster,
+        Transform::from_translation(on.0).with_scale(Vec3::splat(1.5)),
+    ));
 }
 
 /// The last shot already shown for a player.

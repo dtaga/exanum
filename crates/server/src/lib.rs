@@ -312,9 +312,10 @@ fn run_match(
     let pickups = (0..game.rules.level.pickups.len())
         .filter(|i| game.rules.pickup_ready(*i))
         .fold(0, |bits, i| bits | 1 << i);
+    let (broken, cracked) = (game.rules.level.broken, game.rules.cracked());
     let seconds_left = ticks_left.div_ceil(TICK_HZ) as u16;
     for mut info in &mut match_info {
-        info.set_if_neq(MatchInfo { playing, seconds_left, pickups });
+        info.set_if_neq(MatchInfo { playing, seconds_left, pickups, broken, cracked });
     }
     for event in &events {
         for (plays, mut sender) in &mut senders {

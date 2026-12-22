@@ -27,6 +27,10 @@ pub struct MatchInfo {
     pub seconds_left: u16,
     /// One bit per pickup in the level: set when it can be taken.
     pub pickups: u32,
+    /// One bit per breakable piece: set when it is gone.
+    pub broken: u32,
+    /// One bit per breakable piece: set when it is badly damaged or gone.
+    pub cracked: u32,
 }
 
 /// One step of input. Mirrors [`PlayerCmd`], which cannot depend on the engine.

@@ -9,7 +9,7 @@ use lightyear::prelude::*;
 use qf_sim::{Level, PlayerCmd, StepOutput, step_player};
 use std::net::{Ipv4Addr, SocketAddr};
 
-/// The level both sides simulate.
+/// The level both sides simulate, with the pieces the server says are broken.
 #[derive(Resource, Deref)]
 pub struct Arena(pub Level);
 
@@ -93,6 +93,7 @@ pub fn leave(world: &mut World) {
     for entity in received {
         world.despawn(entity);
     }
+    world.resource_mut::<Arena>().0.broken = 0;
 }
 
 fn say_hello(
@@ -119,13 +120,18 @@ fn write_input(
 
 fn predict(
     _synced: SyncedLocalTimeline,
-    arena: Res<Arena>,
+    mut arena: ResMut<Arena>,
     info: Query<&MatchInfo>,
     mut players: Query<
         (&mut NetPlayer, &ActionState<Input>, Option<&mut PreviousPos>),
         With<Predicted>,
     >,
 ) {
+    // Done here so that steps replayed after a correction use the same walls.
+    let broken = info.iter().next().map_or(0, |m| m.broken);
+    if arena.broken != broken {
+        arena.0.broken = broken;
+    }
     if info.iter().any(|m| !m.playing) {
         return;
     }

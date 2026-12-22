@@ -8,7 +8,7 @@ use lightyear::prelude::client::Disconnected;
 use lightyear::prelude::*;
 use qf_net::*;
 use qf_server::*;
-use qf_sim::{PlayerCmd, PlayerState};
+use qf_sim::{HALF, PlayerCmd, PlayerState};
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -147,6 +147,70 @@ fn prediction_agrees_with_the_server_under_lag_and_loss() {
     assert!(apart < 0.1, "client at {}, server at {}", mine.pos, server.pos);
 }
 
+fn broken(app: &App) -> u32 {
+    app.world().resource::<Arena>().broken
+}
+
+#[test]
+fn a_broken_wall_is_open_for_everyone_and_returns() {
+    let mut net = Net::new(2);
+    let lag = LinkConditionerConfig::default().with_incoming_latency(Duration::from_millis(80));
+    net.add_client(Some(lag));
+    net.until("the client has a player", |n| {
+        own_state(&mut n.clients[0]).is_some() && n.human_on_server(1).is_some()
+    });
+    net.pump(1.0);
+
+    // Stand in the street, facing the thin wall into the aisle.
+    let game = |n: &mut Net, f: &mut dyn FnMut(&mut qf_sim::Match)| {
+        f(&mut n.server.world_mut().resource_mut::<Game>().rules);
+    };
+    let level = qf_sim::Level::cathedral();
+    let piece = level
+        .pieces
+        .iter()
+        .position(|p| p.kind == qf_sim::PieceKind::Wall && p.min.x == 9.0)
+        .unwrap();
+    let start = Vec3::new(12.0, HALF.y + 0.001, 9.3);
+    let place = |rules: &mut qf_sim::Match| {
+        let id = rules.players().iter().find(|p| p.name == "Client 1").unwrap().id;
+        let state = &mut rules.player_mut(id).unwrap().state;
+        (state.pos, state.vel, state.health) = (start, Vec3::ZERO, 100);
+    };
+    let west = PlayerCmd { forward: 1.0, yaw: std::f32::consts::FRAC_PI_2, ..default() };
+    game(&mut net, &mut |rules| place(rules));
+    hold(&mut net.clients[0], west);
+    net.pump(1.0);
+    assert!(net.human_on_server(1).unwrap().pos.x > 10.0, "walked through a whole wall");
+
+    game(&mut net, &mut |rules| {
+        place(rules);
+        rules.damage_piece(piece, 1000.0);
+    });
+    net.pump(1.0);
+    assert_eq!(broken(&net.clients[0]), 1 << piece);
+    hold(&mut net.clients[0], PlayerCmd { yaw: west.yaw, ..default() });
+    net.pump(1.0);
+    let server = net.human_on_server(1).unwrap().clone();
+    let mine = own_state(&mut net.clients[0]).unwrap();
+    if server.spawn_count == mine.spawn_count && server.alive() {
+        assert!(server.pos.x < 9.0, "still blocked at {}", server.pos);
+        assert!(mine.pos.distance(server.pos) < 0.1, "{} and {}", mine.pos, server.pos);
+    }
+
+    // Someone who joins later sees the same hole.
+    net.add_client(None);
+    net.until("the second client knows", |n| broken(&n.clients[1]) == 1 << piece);
+
+    // Leaving clears it, and joining again brings it back.
+    let addr = net.addr;
+    leave(net.clients[1].world_mut());
+    assert_eq!(broken(&net.clients[1]), 0);
+    net.pump(0.2);
+    connect(net.clients[1].world_mut(), addr, 70, "Client 2".into(), None).unwrap();
+    net.until("the second client knows again", |n| broken(&n.clients[1]) == 1 << piece);
+}
+
 #[test]
 fn the_server_learns_how_far_behind_a_client_sees() {
     let mut net = Net::new(2);
@@ -234,7 +298,13 @@ fn no_server_is_reported_as_a_disconnect() {
 fn hosting_uses_a_thread_that_stops_when_dropped() {
     let config = ServerConfig::solo(4).unwrap();
     let server = ServerThread::start(config.clone()).unwrap();
-    std::thread::sleep(Duration::from_millis(500));
+    // Starting up takes longer when the computer is busy with other tests.
+    let start = Instant::now();
+    while std::net::UdpSocket::bind(config.addr).is_ok() {
+        assert!(start.elapsed() < Duration::from_secs(10), "the server never took its port");
+        std::thread::sleep(Duration::from_millis(20));
+    }
+    println!("listening after {:?}", start.elapsed());
     assert!(server.is_running());
     assert!(ServerThread::start(config.clone()).is_err(), "the port should be taken");
     drop(server);
@@ -279,5 +349,6 @@ fn a_ten_minute_match_stays_in_agreement() {
             .map(|p| (p.name.clone(), (p.kills, p.deaths)))
             .collect();
         scores(&mut n.clients[0]) == truth
+            && broken(&n.clients[0]) == n.server.world().resource::<Game>().rules.level.broken
     });
 }

@@ -97,6 +97,8 @@ pub struct Impact {
     pub weapon: Weapon,
     pub pos: Vec3,
     pub direct: Option<u64>,
+    /// The breakable piece of the level it hit.
+    pub piece: Option<u8>,
 }
 
 /// Directions of the shotgun pellets for the shot the player is about to fire,
@@ -158,12 +160,14 @@ pub fn step_projectiles(
             })
             .min_by(|a, b| a.0.total_cmp(&b.0));
         let end = match (struck, wall) {
-            (Some((t, id)), _) => Some((shot.pos + delta * t, Some(id))),
-            (None, Some(hit)) => Some((shot.pos + delta * hit.t + hit.normal * 0.05, None)),
+            (Some((t, id)), _) => Some((shot.pos + delta * t, Some(id), None)),
+            (None, Some(hit)) => {
+                Some((shot.pos + delta * hit.t + hit.normal * 0.05, None, hit.piece))
+            }
             _ => None,
         };
-        if let Some((pos, direct)) = end {
-            impacts.push(Impact { weapon: shot.weapon, pos, direct });
+        if let Some((pos, direct, piece)) = end {
+            impacts.push(Impact { weapon: shot.weapon, pos, direct, piece });
             return false;
         }
         shot.pos += delta;

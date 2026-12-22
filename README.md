@@ -26,6 +26,11 @@ The first build takes a few minutes. Choose **Play solo with bots** to start at 
 **Go higher:** jump, look down and fire a rocket. It costs health.
 **Vault:** jump at a ledge while running and keep going forward.
 
+**Break through:** walls daubed with a glowing red cross, the wooden middle of the two
+gallery bridges, and the bright square-paned windows can be shot to pieces. Two or three
+close shotgun blasts or a couple of rockets bring down a wall. The tunnels under the
+terraces hide armor and are sealed until somebody does. All of it returns with the next match.
+
 First to 25 kills or ten minutes. Bots fill empty places.
 
 ## Play with others
@@ -69,6 +74,9 @@ you where you are.
 cargo test --workspace
 ```
 
-`qf-client --shot <folder>` plays by itself for 20 seconds and saves screenshots.
+`qf-client --shot <folder>` plays by itself for half a minute and saves screenshots.
+
+Breakable pieces are listed in `Level::cathedral` (`crates/sim/src/level.rs`), at most 32.
+Bots learn the routes through them by themselves, from the waypoints on either side.
 
 Design and plan: [`docs/superpowers`](docs/superpowers).

@@ -8,11 +8,67 @@ use std::f32::consts::PI;
 #[derive(Clone, Debug, Default)]
 pub struct Nav {
     points: Vec<Vec3>,
+    links: Vec<Link>,
     /// `next[from][to]`: the neighbour to walk to first.
     next: Vec<Vec<Option<usize>>>,
+    /// Points that can be walked to. One on a broken bridge hangs in the air.
+    usable: Vec<bool>,
+}
+
+/// A walk between two waypoints that is possible while some breakable pieces of the
+/// level stand and others are gone. Both are one bit per piece.
+#[derive(Clone, Copy, Debug)]
+struct Link {
+    from: usize,
+    to: usize,
+    standing: u32,
+    broken: u32,
+}
+
+impl Link {
+    fn open(&self, broken: u32) -> bool {
+        broken & self.standing == 0 && broken & self.broken == self.broken
+    }
+
+    /// Tries the walk, and works out which pieces it depends on.
+    fn find(level: &mut Level, from: usize, to: usize) -> Option<Self> {
+        let (a, b) = (level.waypoints[from], level.waypoints[to]);
+        let (low, high) = (a.min(b) - LINK_MARGIN, a.max(b) + LINK_MARGIN);
+        let near: Vec<u32> = (0..level.pieces.len())
+            .filter(|i| {
+                let piece = &level.pieces[*i];
+                piece.min.cmple(high).all() && piece.max.cmpge(low).all()
+            })
+            .map(|i| 1 << i)
+            .collect();
+        let all = near.iter().fold(0, |bits, bit| bits | bit);
+        let mut walk = |broken: u32| {
+            level.broken = broken;
+            can_walk(level, a, b)
+        };
+        let whole = walk(0);
+        if all == 0 {
+            return whole.then_some(Self { from, to, standing: 0, broken: 0 });
+        }
+        let mut link = Self { from, to, standing: 0, broken: 0 };
+        let gone = walk(all);
+        for bit in near {
+            if whole && !walk(bit) {
+                link.standing |= bit;
+            } else if !whole && gone && !walk(all & !bit) {
+                link.broken |= bit;
+            }
+        }
+        // Pieces it does not depend on one by one could still matter together.
+        let works = if whole { gone || walk(all & !link.standing) } else { walk(link.broken) };
+        level.broken = 0;
+        ((whole || gone) && works).then_some(link)
+    }
 }
 
 const LINK_RANGE: f32 = 15.0;
+/// How far outside a walk a piece can be and still matter to it.
+const LINK_MARGIN: f32 = 2.0;
 const ARRIVED: f32 = 1.2;
 
 fn arrived(pos: Vec3, point: Vec3) -> bool {
@@ -53,22 +109,40 @@ impl Nav {
     pub fn new(level: &Level) -> Self {
         let points = level.waypoints.clone();
         let n = points.len();
-        let links: Vec<Vec<usize>> = (0..n)
-            .map(|i| {
-                (0..n)
-                    .filter(|&j| {
-                        i != j
-                            && points[i].distance(points[j]) < LINK_RANGE
-                            && can_walk(level, points[i], points[j])
+        let workers = std::thread::available_parallelism().map_or(1, |n| n.get());
+        let links = std::thread::scope(|scope| {
+            let points = &points;
+            let work: Vec<_> = (0..n)
+                .collect::<Vec<_>>()
+                .chunks(n.div_ceil(workers).max(1))
+                .map(|starts| {
+                    let (starts, mut level) = (starts.to_vec(), level.clone());
+                    scope.spawn(move || {
+                        let mut links = Vec::new();
+                        for from in starts {
+                            for to in (0..n).filter(|to| *to != from) {
+                                if points[from].distance(points[to]) < LINK_RANGE {
+                                    links.extend(Link::find(&mut level, from, to));
+                                }
+                            }
+                        }
+                        links
                     })
-                    .collect()
-            })
-            .collect();
+                })
+                .collect();
+            work.into_iter().flat_map(|w| w.join().expect("finding routes")).collect()
+        });
+        let mut nav = Self { points, links, ..Default::default() };
+        nav.refresh(0);
+        nav
+    }
+
+    /// Finds the routes again after pieces of the level broke or came back.
+    pub fn refresh(&mut self, broken: u32) {
+        let n = self.points.len();
         let mut reverse = vec![Vec::new(); n];
-        for (from, targets) in links.iter().enumerate() {
-            for &to in targets {
-                reverse[to].push(from);
-            }
+        for link in self.links.iter().filter(|l| l.open(broken)) {
+            reverse[link.to].push(link.from);
         }
         let mut next = vec![vec![None; n]; n];
         for goal in 0..n {
@@ -83,7 +157,8 @@ impl Nav {
                 }
             }
         }
-        Self { points, next }
+        self.next = next;
+        self.usable = reverse.iter().map(|from| !from.is_empty()).collect();
     }
 
     pub fn len(&self) -> usize {
@@ -101,6 +176,7 @@ impl Nav {
     fn nearest(&self, level: &Level, pos: Vec3) -> Option<usize> {
         let order = |seen_only: bool| {
             (0..self.points.len())
+                .filter(|&i| self.usable[i])
                 .filter(|&i| !seen_only || level.line_of_sight(pos, self.points[i]))
                 .min_by(|&a, &b| {
                     let far = |i: usize| self.points[i].distance_squared(pos);
@@ -244,17 +320,21 @@ impl BotBrain {
         if reached || stuck || self.step_to.is_none() {
             let from = if reached { self.step_to } else { nav.nearest(&game.level, p.pos) };
             let from = from.unwrap_or(0);
-            let goal = *self.goal.get_or_insert_with(|| choose_goal(&mut self.rng, p, game));
+            let goal = *self.goal.get_or_insert_with(|| choose_goal(&mut self.rng, p, game, from));
             // After losing the way, first get back onto the network.
             self.step_to = if reached { nav.next(from, goal) } else { Some(from) };
+            if nav.next(from, goal).is_none() {
+                // The way there has broken away.
+                self.goal = None;
+            }
             self.step_ticks = 0;
         }
         self.step_to.map_or(p.pos, |i| nav.points[i])
     }
 }
 
-/// A waypoint next to something useful, or anywhere at all.
-fn choose_goal(rng: &mut Rng, p: &PlayerState, game: &Match) -> usize {
+/// A waypoint next to something useful, or anywhere at all, that can be reached now.
+fn choose_goal(rng: &mut Rng, p: &PlayerState, game: &Match, from: usize) -> usize {
     let nav = game.nav();
     let useful = |kind| match kind {
         PickupKind::Health => p.health < 60,
@@ -263,21 +343,24 @@ fn choose_goal(rng: &mut Rng, p: &PlayerState, game: &Match) -> usize {
         PickupKind::Nails => p.ammo[1] < 60,
         PickupKind::Rockets => p.ammo[2] < 5,
     };
+    let reachable = |i: &usize| nav.next(from, *i).is_some();
     let item = game
         .level
         .pickups
         .iter()
         .enumerate()
         .filter(|(i, item)| game.pickup_ready(*i) && useful(item.kind))
-        .min_by(|a, b| {
-            let far = |item: &Pickup| item.pos.distance_squared(p.pos);
-            far(a.1).total_cmp(&far(b.1))
-        });
+        .filter_map(|(_, item)| {
+            let goal = nav.nearest(&game.level, item.pos).filter(reachable)?;
+            Some((item.pos.distance_squared(p.pos), goal))
+        })
+        .min_by(|a, b| a.0.total_cmp(&b.0));
     match item {
-        Some((_, item)) if rng.range(0.0, 1.0) < 0.6 => {
-            nav.nearest(&game.level, item.pos).unwrap_or(0)
+        Some((_, goal)) if rng.range(0.0, 1.0) < 0.6 => goal,
+        _ => {
+            let anywhere: Vec<usize> = (0..nav.len()).filter(reachable).collect();
+            anywhere.get(rng.index(anywhere.len().max(1))).copied().unwrap_or(from)
         }
-        _ => rng.index(nav.len()),
     }
 }
 

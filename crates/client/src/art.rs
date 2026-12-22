@@ -186,6 +186,8 @@ fn load(
     };
     let grey = |v: f32| Color::linear_rgb(v, v, v);
     add("stone", surface("stone", 4.0, grey(1.0)));
+    // Loose masonry is paler, so that a wall that can fall stands out.
+    add("rubble", surface("stone", 2.0, Color::linear_rgb(1.5, 1.3, 1.1)));
     add("street", surface("street", 3.0, grey(1.0)));
     add("slate", surface("slate", 3.0, grey(1.0)));
     add("paving", surface("paving", 4.0, grey(1.0)));
@@ -242,6 +244,8 @@ fn load(
     };
     add("glass", glass(1.9, 0.2));
     add("glass_dark", glass(0.03, 0.18));
+    // Breakable panes shine brighter than the windows that are only decoration.
+    add("glass_thin", glass(4.5, 0.25));
     add(
         "tower",
         StandardMaterial {

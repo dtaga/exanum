@@ -41,6 +41,10 @@ pub enum GameEvent {
     Explosion {
         pos: Vec3,
     },
+    /// A breakable piece of the level gave way.
+    Broke {
+        piece: usize,
+    },
     MatchEnded,
     MatchStarted,
 }
@@ -86,6 +90,8 @@ pub struct Match {
     players: Vec<Player>,
     /// Steps until each pickup returns; zero means it is there.
     pickup_timers: Vec<u32>,
+    /// What each breakable piece can still take.
+    piece_health: Vec<f32>,
     phase: Phase,
     rng: Rng,
     events: Vec<GameEvent>,
@@ -96,6 +102,7 @@ impl Match {
         Self {
             nav: Nav::new(&level),
             pickup_timers: vec![0; level.pickups.len()],
+            piece_health: level.pieces.iter().map(Piece::health).collect(),
             level,
             players: Vec::new(),
             phase: Phase::Playing { ticks_left: MATCH_TICKS },
@@ -130,6 +137,29 @@ impl Match {
 
     pub fn reset_pickups(&mut self) {
         self.pickup_timers = vec![0; self.level.pickups.len()];
+    }
+
+    /// One bit per breakable piece that has lost at least half its health.
+    pub fn cracked(&self) -> u32 {
+        let half_gone = |i: &usize| self.piece_health[*i] <= self.level.pieces[*i].health() / 2.0;
+        (0..self.piece_health.len()).filter(half_gone).fold(0, |bits, i| bits | 1 << i)
+    }
+
+    /// Damages a breakable piece, which disappears when it has no health left.
+    pub fn damage_piece(&mut self, piece: usize, amount: f32) {
+        let Some(health) = self.piece_health.get_mut(piece).filter(|h| **h > 0.0) else { return };
+        *health = (*health - amount).max(0.0);
+        if *health == 0.0 {
+            self.level.broken |= 1 << piece;
+            self.nav.refresh(self.level.broken);
+            self.events.push(GameEvent::Broke { piece });
+        }
+    }
+
+    fn repair_level(&mut self) {
+        self.piece_health = self.level.pieces.iter().map(Piece::health).collect();
+        self.level.broken = 0;
+        self.nav.refresh(0);
     }
 
     pub fn add_player(&mut self, id: PlayerId, name: String, is_bot: bool) {
@@ -191,6 +221,8 @@ impl Match {
     fn restart(&mut self) {
         self.phase = Phase::Playing { ticks_left: MATCH_TICKS };
         self.reset_pickups();
+        // Everyone respawns below, so nobody can be standing where a wall returns.
+        self.repair_level();
         for i in 0..self.players.len() {
             self.players[i].state.shots.clear();
             self.players[i].kills = 0;
@@ -213,6 +245,7 @@ impl Match {
         // Everyone moves and fires before any damage lands, so order never decides a duel.
         let mut hurts = Vec::new();
         let mut pushes: Vec<(usize, Vec3)> = Vec::new();
+        let mut cracks: Vec<(usize, f32)> = Vec::new();
         for i in 0..self.players.len() {
             let targets: Vec<Target> = self
                 .players
@@ -225,13 +258,14 @@ impl Match {
             let cmd = shooter.cmd;
             let out = step_player(&mut shooter.state, &cmd, &self.level, &targets);
             if out.fired == Some(Weapon::Shotgun) {
-                self.fire_shotgun(i, &mut hurts);
+                self.fire_shotgun(i, &mut hurts, &mut cracks);
             }
             for impact in &out.impacts {
                 if impact.weapon == Weapon::Rocket && impact.direct.is_some() {
                     self.events.push(GameEvent::Explosion { pos: impact.pos });
                 }
                 self.resolve_impact(i, impact, &mut hurts, &mut pushes);
+                self.crack(impact, &mut cracks);
             }
         }
         for (i, push) in pushes {
@@ -240,6 +274,9 @@ impl Match {
         }
         for hurt in hurts {
             self.damage(hurt.attacker, hurt.victim, hurt.amount, hurt.weapon);
+        }
+        for (piece, amount) in cracks {
+            self.damage_piece(piece, amount);
         }
         for i in 0..self.players.len() {
             let p = &self.players[i];
@@ -258,7 +295,7 @@ impl Match {
         }
     }
 
-    fn fire_shotgun(&self, shooter: usize, hurts: &mut Vec<Hurt>) {
+    fn fire_shotgun(&self, shooter: usize, hurts: &mut Vec<Hurt>, cracks: &mut Vec<(usize, f32)>) {
         let me = &self.players[shooter];
         let eye = me.state.eye();
         let targets: Vec<(PlayerId, Vec3)> = self
@@ -269,7 +306,8 @@ impl Match {
             .collect();
         let mut totals: Vec<(PlayerId, f32)> = Vec::new();
         for dir in pellet_dirs(&me.state) {
-            let reach = self.level.raycast(eye, dir, SHOTGUN_RANGE).unwrap_or(SHOTGUN_RANGE);
+            let wall = self.level.sweep(eye, dir * SHOTGUN_RANGE, Vec3::ZERO);
+            let reach = wall.map_or(SHOTGUN_RANGE, |hit| hit.t * SHOTGUN_RANGE);
             let hit = targets
                 .iter()
                 .filter_map(|(id, pos)| Some((ray_player(eye, dir, reach, *pos)?, *id)))
@@ -280,6 +318,8 @@ impl Match {
                     Some((_, total)) => *total += damage,
                     None => totals.push((id, damage)),
                 }
+            } else if let Some(piece) = wall.and_then(|hit| hit.piece) {
+                cracks.push((piece as usize, Weapon::Shotgun.stats().damage));
             }
         }
         hurts.extend(totals.into_iter().map(|(victim, amount)| Hurt {
@@ -326,6 +366,28 @@ impl Match {
             pushes.push((i, splash_push(strength, impact.pos, p.state.pos)));
             if impact.direct != Some(p.id) {
                 hurt(p.id, base * strength);
+            }
+        }
+    }
+
+    /// What an impact does to the breakable pieces of the level.
+    fn crack(&self, impact: &Impact, cracks: &mut Vec<(usize, f32)>) {
+        let base = impact.weapon.stats().damage;
+        if impact.weapon != Weapon::Rocket {
+            cracks.extend(impact.piece.map(|piece| (piece as usize, base)));
+            return;
+        }
+        for (i, piece) in self.level.pieces.iter().enumerate() {
+            let nearest = impact.pos.clamp(piece.min, piece.max);
+            let strength = splash(impact.pos.distance(nearest));
+            if strength <= 0.0 {
+                continue;
+            }
+            // Other walls shield it; the piece itself is what the line should meet.
+            let path = nearest - impact.pos;
+            let hit = self.level.sweep(impact.pos, path * 1.01, Vec3::ZERO);
+            if hit.is_none_or(|hit| hit.piece == Some(i as u8)) {
+                cracks.push((i, base * strength));
             }
         }
     }

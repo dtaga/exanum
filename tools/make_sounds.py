@@ -148,4 +148,31 @@ padded = np.zeros(total)
 padded[:n] = room
 music = band(music + 0.6 * np.fft.irfft(np.fft.rfft(music) * np.fft.rfft(padded), total), 28, 5200)
 save("loop_music", music, 0.7)
+
+# Things breaking. Kept last: every sound draws from the same random numbers.
+def pieces(seconds, count, make):
+    x = np.zeros(int(seconds * RATE))
+    for at in (rng.random(count) ** 2 * (seconds - 0.25) * RATE).astype(int):
+        bit = make()
+        x[at:at + len(bit)] += bit[: len(x) - at]
+    return x
+
+
+def tinkle():
+    f, d = rng.uniform(2200, 7800), rng.uniform(0.05, 0.22)
+    return (np.sin(2 * np.pi * f * t(d)) + 0.5 * np.sin(2 * np.pi * f * 1.58 * t(d))) * decay(d, 30) * rng.uniform(0.1, 0.5)
+
+
+def clack(lo, hi):
+    d = rng.uniform(0.06, 0.2)
+    return noise(d, lo * 0.5, hi) * decay(d, 32) * rng.uniform(0.2, 0.9)
+
+
+shatter = noise(1.3, 2500, 11000) * decay(1.3, 14) * 1.2 + pieces(1.3, 60, tinkle)
+save("glass", echo(shatter, 0.9, 0.3), 0.8)
+collapse = noise(1.8, 30, 500) * decay(1.8, 3.2, 0.02) * 1.2 + pieces(1.8, 34, lambda: clack(120, 1600))
+save("crumble", echo(collapse, 1.3, 0.5), 0.9)
+snap = noise(1.4, 200, 3500) * decay(1.4, 26) * 1.3 + sweep(1.4, 210, 60, 9) * decay(1.4, 9)
+save("splinter", echo(snap + pieces(1.4, 26, lambda: clack(350, 2600)), 1.0, 0.4), 0.85)
+
 print("sounds done", len(os.listdir(OUT)))

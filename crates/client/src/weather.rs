@@ -13,12 +13,13 @@ use bevy::render::render_resource::{
 };
 use bevy::shader::ShaderRef;
 use qf_net::Arena;
-use qf_sim::Rng;
+use qf_sim::{Level, Rng};
 
 pub fn plugin(app: &mut App) {
     app.add_plugins(MaterialPlugin::<Rain>::default())
         .add_systems(PostStartup, make_sky)
-        .add_systems(Startup, make_rain);
+        .add_systems(Startup, make_rain)
+        .add_systems(Update, update_roofs);
 }
 
 fn hash(x: i32, y: i32) -> f32 {
@@ -152,17 +153,12 @@ impl Material for Rain {
     }
 }
 
-fn make_rain(
-    mut commands: Commands,
-    arena: Res<Arena>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut images: ResMut<Assets<Image>>,
-    mut materials: ResMut<Assets<Rain>>,
-) {
+/// The height of the highest thing under every spot, which is where rain stops.
+fn roof_map(level: &Level) -> Image {
     // Four cells to the metre over the 84 metres of the district.
     const CELLS: usize = 336;
     let mut heights = vec![0f32; CELLS * CELLS];
-    for solid in &arena.solids {
+    for solid in level.standing() {
         let cell = |v: f32| (((v + 42.0) * 4.0).round().max(0.0) as usize).min(CELLS);
         for z in cell(solid.min.z)..cell(solid.max.z) {
             for x in cell(solid.min.x)..cell(solid.max.x) {
@@ -171,14 +167,40 @@ fn make_rain(
             }
         }
     }
-    let size = Extent3d { width: CELLS as u32, height: CELLS as u32, depth_or_array_layers: 1 };
-    let roofs = images.add(Image::new(
-        size,
+    Image::new(
+        Extent3d { width: CELLS as u32, height: CELLS as u32, depth_or_array_layers: 1 },
         TextureDimension::D2,
         heights.iter().flat_map(|h| h.to_le_bytes()).collect(),
         TextureFormat::R32Float,
         RenderAssetUsages::RENDER_WORLD,
-    ));
+    )
+}
+
+/// Rain falls through a bridge that is no longer there.
+fn update_roofs(
+    arena: Res<Arena>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<Rain>>,
+    mut known: Local<u32>,
+) {
+    if arena.broken == *known {
+        return;
+    }
+    *known = arena.broken;
+    let roofs = images.add(roof_map(&arena));
+    for (_, rain) in materials.iter_mut() {
+        rain.roofs = roofs.clone();
+    }
+}
+
+fn make_rain(
+    mut commands: Commands,
+    arena: Res<Arena>,
+    mut meshes: ResMut<Assets<Mesh>>,
+    mut images: ResMut<Assets<Image>>,
+    mut materials: ResMut<Assets<Rain>>,
+) {
+    let roofs = images.add(roof_map(&arena));
 
     // Each drop is four corners that share a random seed; the shader does the rest.
     let mut rng = Rng::new(4);

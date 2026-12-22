@@ -34,7 +34,7 @@ impl Play {
     }
 }
 
-const NAMES: [&str; 15] = [
+const NAMES: [&str; 18] = [
     "shotgun",
     "nailgun",
     "launch",
@@ -50,6 +50,9 @@ const NAMES: [&str; 15] = [
     "hurt",
     "death",
     "bell",
+    "glass",
+    "crumble",
+    "splinter",
 ];
 
 #[derive(Resource)]

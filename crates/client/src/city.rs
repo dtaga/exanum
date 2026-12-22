@@ -20,7 +20,7 @@ pub fn plugin(app: &mut App) {
 }
 
 /// The top of a box, or its other sides, with texture coordinates in units of four metres.
-fn box_mesh(lo: Vec3, hi: Vec3, top: bool) -> Mesh {
+pub fn box_mesh(lo: Vec3, hi: Vec3, top: bool) -> Mesh {
     let (mut positions, mut normals, mut uvs, mut tangents) = (vec![], vec![], vec![], vec![]);
     let mut indices = vec![];
     for axis in 0..3 {
@@ -82,7 +82,11 @@ fn build_boxes(
     art: Res<Art>,
     mut meshes: ResMut<Assets<Mesh>>,
 ) {
-    for &Solid { min, max, surface } in &arena.solids {
+    for &Solid { min, max, surface, piece } in &arena.solids {
+        if piece.is_some() {
+            // Drawn with its different states in `breakage`.
+            continue;
+        }
         let size = max - min;
         let look = match surface {
             // The houses around the district stand here instead.
@@ -180,8 +184,9 @@ fn build_city(mut commands: Commands, art: Res<Art>, mut meshes: ResMut<Assets<M
         piece("portal", 0.0, 0.0, 19.0, NORTH);
         piece("rose", 0.0, 15.4, 20.0, SOUTH);
         piece("rose", 0.0, 15.4, 19.0, NORTH);
+        // Its counterpart on the left is real glass that can be broken.
+        piece("window_tall", 7.5, 5.6, 20.0, SOUTH);
         for x in [-6.3, 6.3] {
-            piece("window_tall", x, 5.6, 20.0, SOUTH);
             piece("statue", x, 0.0, 20.75, NORTH);
         }
         for x in [-8.0, 8.0] {
@@ -212,7 +217,7 @@ fn build_city(mut commands: Commands, art: Res<Art>, mut meshes: ResMut<Assets<M
         piece("portal_small", 10.0, 0.0, 0.0, EAST);
         piece("portal_small", 9.0, 0.0, 0.0, WEST);
         piece("portal_gallery", 10.0, 5.0, -7.5, EAST);
-        for z in [6.5, 11.0, 15.5, -13.0, -17.0] {
+        for z in [11.0, 15.5, -17.0] {
             piece("window_tall", 10.0, 5.6, z, EAST);
             piece("window_tall", 9.0, 5.6, z, WEST);
         }
@@ -232,7 +237,7 @@ fn build_city(mut commands: Commands, art: Res<Art>, mut meshes: ResMut<Assets<M
         for z in [-11.0, -4.6, -2.4] {
             windows("window_small", 20.0, 1.5, z, WEST);
         }
-        for x in [21.6, 24.0, 26.4, 28.8] {
+        for x in [21.4, 23.6] {
             windows("window_small", x, 1.7, 12.0, SOUTH);
             windows("window_small", x, 1.7, -12.0, NORTH);
         }
@@ -275,7 +280,7 @@ fn build_city(mut commands: Commands, art: Res<Art>, mut meshes: ResMut<Assets<M
             ("sign_2", -31.5, 6.2, 39.4, NORTH),
             ("sign_0", 39.4, 8.4, -18.0, WEST),
             ("emblem_eye", 0.0, 12.6, 39.5, NORTH),
-            ("emblem_arch", 25.0, 2.2, -12.3, NORTH),
+            ("emblem_arch", 27.0, 3.3, -12.1, NORTH),
             ("emblem_arch", 39.4, 11.2, 0.0, WEST),
             ("banner", -4.4, 9.6, 6.1, NORTH),
             ("banner", 4.4, 9.6, 6.1, NORTH),
@@ -293,7 +298,11 @@ fn build_city(mut commands: Commands, art: Res<Art>, mut meshes: ResMut<Assets<M
             ("lantern", 20.0, 3.4, -5.6, WEST),
             ("lantern", 24.0, 3.6, 37.0, WEST),
             ("lantern", 30.0, 7.6, 1.6, WEST),
-            ("brazier", 8.2, 0.0, 10.2, SOUTH),
+            // In the tunnel under the terrace.
+            ("lantern", 28.5, 2.2, 0.0, WEST),
+            ("lantern", 25.5, 2.2, 6.0, EAST),
+            ("lantern", 25.5, 2.2, -6.0, EAST),
+            ("brazier", 8.2, 0.0, 5.2, SOUTH),
             ("brazier", -8.2, 0.0, 10.2, SOUTH),
         ] {
             piece(name, x, y, z, yaw);
@@ -319,9 +328,10 @@ fn build_city(mut commands: Commands, art: Res<Art>, mut meshes: ResMut<Assets<M
             (11.0, 2.9, -4.4, warm, 220_000.0, 9.0),
             (18.8, 3.3, -5.6, warm, 220_000.0, 9.0),
             (22.8, 3.5, 37.0, warm, 220_000.0, 9.0),
-            (8.0, 1.6, 10.2, warm, 180_000.0, 9.0),
+            (8.0, 1.6, 5.2, warm, 180_000.0, 9.0),
             (-8.0, 1.6, 10.2, warm, 180_000.0, 9.0),
             (-32.0, 3.6, 30.0, warm, 320_000.0, 13.0),
+            (27.0, 2.2, 0.0, half.light, 350_000.0, 11.0),
             // Coloured light falling through the windows.
             (0.0, 9.0, 11.0, half.light, 1_300_000.0, 19.0),
             (7.0, 8.2, -14.0, half.second, 300_000.0, 11.0),
