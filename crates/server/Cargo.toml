@@ -1,6 +1,12 @@
 [package]
 name = "qf-server"
-version = "0.1.0"
-edition = "2024"
+description = "The authoritative game server, as a program and as a library for hosting"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 
 [dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = ["bevy_state", "bevy_log"] }
+lightyear = { version = "=0.31.0", features = ["netcode", "udp", "input_native"] }
+qf-net = { path = "../net" }
+qf-sim = { path = "../sim" }

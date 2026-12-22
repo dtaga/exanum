@@ -1,0 +1,223 @@
+//! Real clients and a real server talking UDP on this computer.
+
+use bevy::app::PluginsState;
+use bevy::prelude::*;
+use bevy::state::app::StatesPlugin;
+use lightyear::interpolation::plugin::InterpolationDelay;
+use lightyear::prelude::client::Disconnected;
+use lightyear::prelude::*;
+use qf_net::*;
+use qf_server::*;
+use qf_sim::{PlayerCmd, PlayerState};
+use std::collections::BTreeMap;
+use std::time::{Duration, Instant};
+
+struct Net {
+    server: App,
+    clients: Vec<App>,
+    addr: std::net::SocketAddr,
+}
+
+fn ready(app: &mut App) {
+    while app.plugins_state() == PluginsState::Adding {
+        std::thread::yield_now();
+    }
+    app.finish();
+    app.cleanup();
+}
+
+impl Net {
+    fn new(fill_to: usize) -> Self {
+        let config = ServerConfig::solo(fill_to).unwrap();
+        let addr = config.addr;
+        let mut server = build_server(config);
+        ready(&mut server);
+        Self { server, clients: Vec::new(), addr }
+    }
+
+    fn add_client(&mut self, conditions: Option<LinkConditionerConfig>) {
+        let id = self.clients.len() as u64 + 1;
+        self.clients.push(client(self.addr, id, conditions));
+    }
+
+    fn pump(&mut self, seconds: f32) {
+        let end = Instant::now() + Duration::from_secs_f32(seconds);
+        while Instant::now() < end {
+            self.server.update();
+            self.clients.iter_mut().for_each(App::update);
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+
+    /// Runs until `done`, or panics after 15 seconds.
+    fn until(&mut self, what: &str, mut done: impl FnMut(&mut Self) -> bool) {
+        let end = Instant::now() + Duration::from_secs(15);
+        while !done(self) {
+            assert!(Instant::now() < end, "timed out waiting until {what}");
+            self.pump(0.02);
+        }
+    }
+
+    fn human_on_server(&self, client: u64) -> Option<&PlayerState> {
+        let name = format!("Client {client}");
+        self.server
+            .world()
+            .resource::<Game>()
+            .rules
+            .players()
+            .iter()
+            .find(|p| p.name == name)
+            .map(|p| &p.state)
+    }
+}
+
+fn client(addr: std::net::SocketAddr, id: u64, conditions: Option<LinkConditionerConfig>) -> App {
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, TransformPlugin, StatesPlugin, ClientNetPlugin));
+    ready(&mut app);
+    connect(app.world_mut(), addr, id, format!("Client {id}"), conditions).unwrap();
+    app
+}
+
+fn own_state(app: &mut App) -> Option<PlayerState> {
+    let mut q = app.world_mut().query_filtered::<&NetPlayer, (With<Predicted>, With<Controlled>)>();
+    q.iter(app.world()).next().map(|p| p.0.clone())
+}
+
+fn scores(app: &mut App) -> BTreeMap<String, (i32, u32)> {
+    let mut q = app.world_mut().query::<&PlayerInfo>();
+    q.iter(app.world()).map(|i| (i.name.clone(), (i.kills, i.deaths))).collect()
+}
+
+fn hold(app: &mut App, cmd: PlayerCmd) {
+    app.world_mut().resource_mut::<LocalCmd>().0 = cmd;
+}
+
+#[test]
+fn joining_and_moving() {
+    let mut net = Net::new(1);
+    net.add_client(None);
+    net.until("the client has a player", |n| {
+        own_state(&mut n.clients[0]).is_some() && n.human_on_server(1).is_some()
+    });
+    net.pump(1.0);
+    let start = net.human_on_server(1).unwrap().pos;
+    let yaw = net.human_on_server(1).unwrap().yaw;
+    hold(&mut net.clients[0], PlayerCmd { forward: 1.0, yaw, ..default() });
+    net.pump(0.7);
+    let moved = net.human_on_server(1).unwrap().pos.distance(start);
+    assert!(moved > 2.0, "moved only {moved} m on the server");
+}
+
+#[test]
+fn prediction_agrees_with_the_server_under_lag_and_loss() {
+    let mut net = Net::new(1);
+    net.add_client(Some(
+        LinkConditionerConfig::default()
+            .with_incoming_latency(Duration::from_millis(100))
+            .with_incoming_jitter(Duration::from_millis(5))
+            .with_fixed_loss(0.02),
+    ));
+    net.until("the client has a player", |n| {
+        own_state(&mut n.clients[0]).is_some() && n.human_on_server(1).is_some()
+    });
+    net.pump(2.0);
+
+    // The predicted player must respond long before the server's answer can arrive.
+    let before = own_state(&mut net.clients[0]).unwrap();
+    hold(&mut net.clients[0], PlayerCmd { forward: 1.0, yaw: before.yaw, ..default() });
+    net.pump(0.08);
+    let after = own_state(&mut net.clients[0]).unwrap();
+    assert!(after.pos.distance(before.pos) > 0.02, "no immediate response");
+
+    for i in 0..12 {
+        let yaw = before.yaw + i as f32 * 0.5;
+        let buttons = if i % 3 == 0 { qf_sim::JUMP } else { 0 };
+        hold(&mut net.clients[0], PlayerCmd { forward: 1.0, right: 0.5, yaw, buttons, ..default() });
+        net.pump(0.25);
+    }
+    hold(&mut net.clients[0], PlayerCmd::default());
+    net.pump(2.0);
+    let mine = own_state(&mut net.clients[0]).unwrap();
+    let server = net.human_on_server(1).unwrap();
+    let apart = mine.pos.distance(server.pos);
+    assert!(apart < 0.1, "client at {}, server at {}", mine.pos, server.pos);
+}
+
+#[test]
+fn the_server_learns_how_far_behind_a_client_sees() {
+    let mut net = Net::new(2);
+    net.add_client(None);
+    net.until("the client has a player", |n| own_state(&mut n.clients[0]).is_some());
+    net.pump(2.0);
+    let world = net.server.world_mut();
+    let now = world.resource::<LocalTimeline>().tick();
+    let mut q = world.query::<&InterpolationDelay>();
+    let delay = q.iter(world).next().expect("no delay reported");
+    let behind = now - delay.tick_and_overstep(now).0;
+    assert!((1..=30).contains(&behind), "{behind} steps behind");
+}
+
+#[test]
+fn a_leaving_player_is_replaced_by_a_bot() {
+    let mut net = Net::new(3);
+    let humans = |n: &Net| {
+        let game = n.server.world().resource::<Game>();
+        let players = game.rules.players();
+        (players.len(), players.iter().filter(|p| !p.is_bot).count())
+    };
+    net.add_client(None);
+    net.until("one human and two bots play", |n| humans(n) == (3, 1));
+    net.clients.clear();
+    net.until("three bots play", |n| humans(n) == (3, 0));
+}
+
+#[test]
+fn clients_agree_on_the_score() {
+    let mut net = Net::new(8);
+    net.add_client(None);
+    net.add_client(None);
+    net.until("both know all eight players", |n| {
+        n.clients.iter_mut().all(|c| scores(c).len() == 8)
+    });
+    // Bots fight until there is something to agree on.
+    net.until("somebody died", |n| scores(&mut n.clients[0]).values().any(|s| s.1 > 0));
+    net.until("both show what the server has", |n| {
+        let truth: BTreeMap<_, _> = n
+            .server
+            .world()
+            .resource::<Game>()
+            .rules
+            .players()
+            .iter()
+            .map(|p| (p.name.clone(), (p.kills, p.deaths)))
+            .collect();
+        n.clients.iter_mut().all(|c| scores(c) == truth)
+    });
+}
+
+#[test]
+fn no_server_is_reported_as_a_disconnect() {
+    let mut app = client("127.0.0.1:9".parse().unwrap(), 1, None);
+    let end = Instant::now() + Duration::from_secs(12);
+    loop {
+        app.update();
+        std::thread::sleep(Duration::from_millis(5));
+        let mut q = app.world_mut().query::<&Disconnected>();
+        if q.iter(app.world()).next().is_some() && Instant::now() + Duration::from_secs(11) > end {
+            return;
+        }
+        assert!(Instant::now() < end, "still trying to connect");
+    }
+}
+
+#[test]
+fn hosting_uses_a_thread_that_stops_when_dropped() {
+    let config = ServerConfig::solo(4).unwrap();
+    let server = ServerThread::start(config.clone()).unwrap();
+    std::thread::sleep(Duration::from_millis(500));
+    assert!(server.is_running());
+    assert!(ServerThread::start(config.clone()).is_err(), "the port should be taken");
+    drop(server);
+    ServerThread::start(config).expect("the port should be free again");
+}

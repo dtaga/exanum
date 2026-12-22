@@ -1,7 +1,12 @@
 [package]
 name = "qf-net"
-version = "0.1.0"
-edition = "2024"
+description = "What travels between client and server, and client-side prediction"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
 
 [dependencies]
-lightyear = "=0.31.0"
+bevy = { version = "=0.20.1", default-features = false, features = ["bevy_state"] }
+lightyear = { version = "=0.31.0", features = ["netcode", "udp", "input_native"] }
+qf-sim = { path = "../sim" }
+serde = { version = "1", features = ["derive"] }

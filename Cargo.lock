@@ -6757,12 +6757,21 @@ dependencies = [
 name = "qf-net"
 version = "0.1.0"
 dependencies = [
+ "bevy",
  "lightyear",
+ "qf-sim",
+ "serde",
 ]
 
 [[package]]
 name = "qf-server"
 version = "0.1.0"
+dependencies = [
+ "bevy",
+ "lightyear",
+ "qf-net",
+ "qf-sim",
+]
 
 [[package]]
 name = "qf-sim"
