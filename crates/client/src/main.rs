@@ -3,12 +3,16 @@
 //! `qf-client` opens the menu. `--solo` and `--join <address>` skip it.
 //! `--shot <folder>` plays by itself for a moment and saves screenshots.
 
+mod art;
+mod audio;
+mod city;
 mod effects;
 mod hud;
 mod menu;
 mod play;
 mod players;
 mod shot;
+mod weather;
 mod world;
 
 use bevy::prelude::*;
@@ -30,11 +34,19 @@ fn main() {
         ..default()
     };
     App::new()
-        .add_plugins(DefaultPlugins.set(WindowPlugin { primary_window: Some(window), ..default() }))
+        .add_plugins(
+            DefaultPlugins
+                .set(WindowPlugin { primary_window: Some(window), ..default() })
+                .set(AssetPlugin { file_path: art::folder(), ..default() }),
+        )
         .add_plugins(ClientNetPlugin)
         .init_state::<Screen>()
         .add_plugins((
+            art::plugin,
             world::plugin,
+            city::plugin,
+            weather::plugin,
+            audio::plugin,
             play::plugin,
             players::plugin,
             effects::plugin,

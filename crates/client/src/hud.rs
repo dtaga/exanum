@@ -1,6 +1,7 @@
 //! Everything drawn over the game.
 
 use crate::Screen;
+use crate::audio::Play;
 use crate::effects::Explode;
 use crate::menu::{AMBER, DIM, PALE, Session, text};
 use crate::play::{Look, Mine};
@@ -123,9 +124,13 @@ fn read_notices(
     for mut receiver in &mut receivers {
         for notice in receiver.receive() {
             match notice {
-                Notice::Hit { .. } => feedback.hit = 0.16,
+                Notice::Hit { .. } => {
+                    feedback.hit = 0.16;
+                    commands.trigger(Play::here("hit", 0.35));
+                }
                 Notice::Hurt { amount, .. } => {
                     feedback.hurt = (feedback.hurt + amount as f32 / 90.0).min(0.6);
+                    commands.trigger(Play::here("hurt", 0.5));
                 }
                 Notice::Kill { killer, victim, weapon } => {
                     let line = match (killer, weapon) {
@@ -140,7 +145,10 @@ fn read_notices(
                         feedback.kills.remove(0);
                     }
                 }
-                Notice::Pickup { text } => feedback.pickup = (text, 1.6),
+                Notice::Pickup { text } => {
+                    feedback.pickup = (text, 1.6);
+                    commands.trigger(Play::here("pickup", 0.45));
+                }
                 Notice::Explosion { pos } => commands.trigger(Explode { pos, big: true }),
             }
         }

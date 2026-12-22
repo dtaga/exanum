@@ -7,7 +7,7 @@ rust-version.workspace = true
 default-run = "qf-client"
 
 [dependencies]
-bevy = "=0.20.1"
+bevy = { version = "=0.20.1", features = ["wav"] }
 lightyear = { version = "=0.31.0", features = ["netcode", "udp", "input_native"] }
 qf-net = { path = "../net" }
 qf-server = { path = "../server" }

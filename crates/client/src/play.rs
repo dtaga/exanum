@@ -195,11 +195,11 @@ fn follow(
     eyes.rotation = Quat::from_euler(EulerRot::YXZ, look.yaw, look.pitch, roll);
 }
 
-/// Slow flight around the level behind the menu.
+/// Slow flight around the cathedral behind the menu.
 fn orbit(time: Res<Time>, mut eyes: Query<&mut Transform, With<Eyes>>) {
-    let angle = time.elapsed_secs() * 0.06 + 0.7;
+    let angle = time.elapsed_secs() * 0.04 + 0.35;
     for mut eyes in &mut eyes {
-        let from = Vec3::new(angle.sin() * 24.0, 10.5, angle.cos() * 24.0);
-        *eyes = Transform::from_translation(from).looking_at(Vec3::new(0.0, 3.0, 0.0), Vec3::Y);
+        let from = Vec3::new(angle.sin() * 31.0, 13.0, angle.cos() * 31.0);
+        *eyes = Transform::from_translation(from).looking_at(Vec3::new(0.0, 13.0, 0.0), Vec3::Y);
     }
 }

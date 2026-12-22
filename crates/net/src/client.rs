@@ -33,7 +33,7 @@ impl Plugin for ClientNetPlugin {
         app.insert_resource(
             InputTimelineConfig::default().with_input_delay(InputDelayConfig::no_input_delay()),
         );
-        app.insert_resource(Arena(Level::arena()));
+        app.insert_resource(Arena(Level::cathedral()));
         app.init_resource::<LocalCmd>();
         app.add_systems(FixedPreUpdate, write_input.in_set(InputSystems::WriteClientInputs));
         app.add_systems(FixedUpdate, predict);

@@ -4,9 +4,10 @@
 use crate::Screen;
 use crate::effects::Explode;
 use crate::menu::{Leave, SoloButton, Start};
-use crate::play::{Look, Mine};
+use crate::play::{CameraMoved, Eyes, Look, Mine};
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::input::ButtonState;
+use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -23,7 +24,42 @@ pub fn plugin(app: &mut App) {
     let Some(folder) = args.next() else { return };
     app.insert_resource(Folder(folder.into()))
         .add_plugins(FrameTimeDiagnosticsPlugin::default())
-        .add_systems(PostUpdate, (direct, act));
+        .init_resource::<Fixed>()
+        .add_systems(PostUpdate, (direct, act))
+        .add_systems(PostUpdate, hold_view.after(CameraMoved).before(TransformSystems::Propagate));
+}
+
+/// Where the camera stands instead of in the player's head.
+#[derive(Resource, Default)]
+struct Fixed(Option<View>);
+
+#[derive(Clone, Copy, Debug)]
+enum View {
+    /// From one point towards another.
+    At([f32; 3], [f32; 3]),
+    /// In front of the nearest other player.
+    Close,
+}
+
+fn hold_view(
+    fixed: Res<Fixed>,
+    mut eyes: Query<&mut Transform, With<Eyes>>,
+    others: Query<&NetPlayer, With<Interpolated>>,
+    me: Query<&NetPlayer, Mine>,
+) {
+    let (Some(view), Ok(mut eyes)) = (fixed.0, eyes.single_mut()) else { return };
+    let (from, to) = match view {
+        View::At(from, to) => (Vec3::from(from), Vec3::from(to)),
+        View::Close => {
+            let here = me.single().map_or(Vec3::ZERO, |m| m.0.pos);
+            let near = |p: &&NetPlayer| p.0.pos.distance_squared(here);
+            let others = others.iter().filter(|p| p.0.alive());
+            let Some(p) = others.min_by(|a, b| near(a).total_cmp(&near(b))) else { return };
+            let front = Quat::from_rotation_y(p.0.yaw + 0.6) * Vec3::NEG_Z;
+            (p.0.pos + front * 2.3 + Vec3::Y * 0.5, p.0.pos + Vec3::Y * 0.1)
+        }
+    };
+    *eyes = Transform::from_translation(from).looking_at(to, Vec3::Y);
 }
 
 #[derive(Resource)]
@@ -36,31 +72,51 @@ enum Step {
     Boom,
     Scores(bool),
     Shot,
+    View(Option<View>),
+    Key(KeyCode, ButtonState),
     Leave,
     Rejoin,
     Quit,
 }
 
-const SCRIPT: [(f32, Step); 19] = [
-    (2.0, Step::Shot),
-    (2.4, Step::Point),
-    (2.42, Step::Press(ButtonState::Pressed)),
-    (2.44, Step::Press(ButtonState::Released)),
-    (5.0, Step::Shot),
-    (6.5, Step::Shot),
-    (8.0, Step::Boom),
-    (8.08, Step::Shot),
-    (9.5, Step::Shot),
-    (11.0, Step::Shot),
-    (12.0, Step::Scores(true)),
-    (12.2, Step::Shot),
-    (12.4, Step::Scores(false)),
-    (13.0, Step::Leave),
-    (14.0, Step::Shot),
-    (14.2, Step::Rejoin),
+const SCRIPT: &[(f32, Step)] = &[
+    (3.0, Step::Shot),
+    (3.4, Step::Point),
+    (3.42, Step::Press(ButtonState::Pressed)),
+    (3.44, Step::Press(ButtonState::Released)),
+    (6.0, Step::Shot),
+    (7.0, Step::Boom),
+    (7.08, Step::Shot),
+    (8.5, Step::Shot),
+    (9.0, Step::Scores(true)),
+    (9.2, Step::Shot),
+    (9.4, Step::Scores(false)),
+    (9.5, Step::View(Some(View::At([17.0, 1.7, 33.0], [0.0, 10.0, 14.0])))),
+    (10.0, Step::Shot),
+    (10.1, Step::View(Some(View::At([0.0, 1.7, 17.5], [0.0, 5.5, -19.0])))),
+    (10.6, Step::Shot),
+    (10.7, Step::View(Some(View::At([4.0, 14.4, 1.0], [30.0, 11.0, -30.0])))),
+    (11.2, Step::Shot),
+    (11.3, Step::View(Some(View::At([13.5, 1.7, -17.0], [15.0, 4.5, 10.0])))),
+    (11.8, Step::Shot),
+    (11.9, Step::View(Some(View::At([-19.0, 1.7, 21.0], [-34.0, 2.5, 36.0])))),
+    (12.4, Step::Shot),
+    (12.5, Step::View(Some(View::Close))),
+    (13.0, Step::Shot),
+    (13.1, Step::View(None)),
+    (13.5, Step::Leave),
+    (14.3, Step::Shot),
+    (14.5, Step::Rejoin),
     (17.0, Step::Shot),
-    (18.0, Step::Shot),
-    (19.0, Step::Quit),
+    (17.1, Step::Key(KeyCode::KeyM, ButtonState::Pressed)),
+    (17.2, Step::Key(KeyCode::KeyM, ButtonState::Released)),
+    (17.3, Step::Key(KeyCode::F3, ButtonState::Pressed)),
+    (17.4, Step::Key(KeyCode::F3, ButtonState::Released)),
+    (18.4, Step::Shot),
+    (18.5, Step::Key(KeyCode::F3, ButtonState::Pressed)),
+    (18.6, Step::Key(KeyCode::F3, ButtonState::Released)),
+    (19.6, Step::Shot),
+    (20.0, Step::Quit),
 ];
 
 #[allow(clippy::too_many_arguments)]
@@ -75,7 +131,9 @@ fn direct(
     me: Query<&NetPlayer, Mine>,
     mut keys: ResMut<ButtonInput<KeyCode>>,
     mut events: MessageWriter<WindowEvent>,
+    mut typed: MessageWriter<KeyboardInput>,
     mut exit: MessageWriter<AppExit>,
+    mut fixed: ResMut<Fixed>,
     mut next: Local<usize>,
     mut shots: Local<usize>,
 ) {
@@ -110,6 +168,13 @@ fn direct(
             let fps = diagnostics.get(&FrameTimeDiagnosticsPlugin::FPS).and_then(|d| d.average());
             info!("shot {}: {:.0} frames per second", *shots, fps.unwrap_or(0.0));
             *shots += 1;
+        }
+        Step::View(view) => fixed.0 = view,
+        Step::Key(key_code, state) => {
+            let logical_key = Key::Unidentified(NativeKey::Unidentified);
+            let key =
+                KeyboardInput { key_code, logical_key, state, text: None, repeat: false, window };
+            typed.write(key);
         }
         Step::Leave => commands.queue(Leave(Some("The connection to the game was lost.".into()))),
         Step::Rejoin => commands.queue(Start::Solo),

@@ -7,6 +7,14 @@ pub enum Surface {
     Wall,
     Platform,
     Trim,
+    Roof,
+    Pillar,
+    Stairs,
+    Bridge,
+    House,
+    Crate,
+    /// Edge of the playable area.
+    Boundary,
 }
 
 /// An axis-aligned box that blocks movement and shots.
@@ -215,6 +223,189 @@ impl Level {
             point(0.0, 0.0, 13.0 * s);
             point(0.0, 4.0, 4.0 * s);
             point(0.0, 0.0, 25.0 * s);
+        }
+        level
+    }
+
+    /// The cathedral district. A cathedral with an open nave, galleries and a walkable
+    /// roof stands between two blocks, joined to them by bridges and flying buttresses.
+    /// Everything is mirrored through the centre, so no side has an advantage.
+    pub fn cathedral() -> Self {
+        use Surface::*;
+        let mut level = Self::default();
+        let mut one = |x: [f32; 2], y: [f32; 2], z: [f32; 2], surface| {
+            level.solids.push(Solid::new(vec3(x[0], y[0], z[0]), vec3(x[1], y[1], z[1]), surface));
+        };
+        one([-42.0, 42.0], [-1.0, 0.0], [-42.0, 42.0], Floor);
+        // A hole in the cathedral roof lets rain, light and players in.
+        one([-10.0, 10.0], [12.0, 12.5], [4.0, 20.0], Roof);
+        one([-10.0, 10.0], [12.0, 12.5], [-20.0, -4.0], Roof);
+
+        // Every box below also gets a twin on the opposite side.
+        let mut add = |x: [f32; 2], y: [f32; 2], z: [f32; 2], surface| {
+            one(x, y, z, surface);
+            one([-x[1], -x[0]], y, [-z[1], -z[0]], surface);
+        };
+        add([40.0, 42.0], [0.0, 60.0], [-42.0, 42.0], Boundary);
+        add([-40.0, 40.0], [0.0, 60.0], [40.0, 42.0], Boundary);
+        add([3.0, 10.0], [12.0, 12.5], [-4.0, 4.0], Roof);
+
+        // Front wall with a tall door; the east wall has a street door and a gallery door.
+        add([-10.0, -2.5], [0.0, 12.0], [19.0, 20.0], Wall);
+        add([2.5, 10.0], [0.0, 12.0], [19.0, 20.0], Wall);
+        add([-2.5, 2.5], [6.0, 12.0], [19.0, 20.0], Wall);
+        add([9.0, 10.0], [0.0, 12.0], [2.5, 19.0], Wall);
+        add([9.0, 10.0], [4.0, 12.0], [-2.5, 2.5], Wall);
+        add([9.0, 10.0], [0.0, 12.0], [-6.0, -2.5], Wall);
+        add([9.0, 10.0], [0.0, 5.0], [-9.0, -6.0], Wall);
+        add([9.0, 10.0], [8.5, 12.0], [-9.0, -6.0], Wall);
+        add([9.0, 10.0], [0.0, 12.0], [-19.0, -9.0], Wall);
+        // Four towers and two gables stand on the roof.
+        add([6.0, 10.0], [12.5, 25.0], [16.0, 20.0], Wall);
+        add([-10.0, -6.0], [12.5, 25.0], [16.0, 20.0], Wall);
+        add([-4.0, 4.0], [12.5, 18.5], [19.0, 20.0], Wall);
+        // Nave pillars, and the gallery with its stairs.
+        for z in [-14.0, -7.0, 7.0, 14.0] {
+            add([4.4, 5.6], [0.0, 12.0], [z - 0.6, z + 0.6], Pillar);
+        }
+        add([6.0, 9.0], [4.5, 5.0], [-19.0, 11.0], Platform);
+        for i in 0..9 {
+            let i = i as f32;
+            let z = [18.2 - 0.8 * i, 19.0 - 0.8 * i];
+            add([6.0, 9.0], [0.0, 0.5 + 0.5 * i], z, Stairs);
+        }
+        add([-1.6, 1.6], [0.0, 1.0], [10.0, 11.6], Platform);
+
+        // Side block: a terrace at gallery height and a taller house behind it.
+        add([20.0, 30.0], [0.0, 5.0], [-12.0, 12.0], House);
+        add([30.0, 40.0], [0.0, 9.0], [-12.0, 12.0], House);
+        add([10.0, 20.0], [4.6, 5.0], [-9.0, -6.0], Bridge);
+        add([17.0, 20.0], [0.0, 5.0], [0.0, 2.0], Stairs);
+        for i in 0..9 {
+            let i = i as f32;
+            let z = [2.0 + 0.9 * i, 2.9 + 0.9 * i];
+            add([17.0, 20.0], [0.0, 4.5 - 0.5 * i], z, Stairs);
+        }
+        add([28.0, 30.0], [5.0, 7.0], [6.0, 9.0], Crate);
+        add([24.0, 25.5], [5.0, 6.4], [-6.0, -2.5], Crate);
+        // Flying buttress from the house roof up to the cathedral roof.
+        for i in 0..6 {
+            let i = i as f32;
+            let x = [30.0 - 20.0 / 6.0 * (i + 1.0), 30.0 - 20.0 / 6.0 * i];
+            add(x, [8.7 + 0.5 * i, 9.5 + 0.5 * i], [-0.9, 0.9], Bridge);
+        }
+
+        // One corner is a solid house climbed by crates, the next an open market hall.
+        add([24.0, 40.0], [0.0, 7.2], [24.0, 40.0], House);
+        add([21.6, 24.0], [0.0, 2.4], [30.0, 33.0], Crate);
+        add([21.6, 24.0], [0.0, 4.8], [33.0, 36.0], Crate);
+        add([-40.0, -24.0], [4.5, 5.0], [24.0, 40.0], Roof);
+        for x in [-39.0, -32.0, -25.0] {
+            for z in [25.0, 32.0, 39.0] {
+                add([x - 0.5, x + 0.5], [0.0, 4.5], [z - 0.5, z + 0.5], Pillar);
+            }
+        }
+        add([-24.0, -21.0], [0.0, 5.0], [27.0, 30.0], Stairs);
+        for i in 0..9 {
+            let i = i as f32;
+            let z = [30.0 + 0.9 * i, 30.9 + 0.9 * i];
+            add([-24.0, -21.0], [0.0, 4.5 - 0.5 * i], z, Stairs);
+        }
+
+        // Squares and streets: a monument and things to hide behind.
+        add([-2.0, 2.0], [0.0, 0.9], [28.0, 32.0], Platform);
+        add([-0.8, 0.8], [0.9, 2.6], [29.2, 30.8], Pillar);
+        add([9.0, 13.0], [0.0, 1.5], [26.0, 27.4], Crate);
+        add([-14.0, -12.6], [0.0, 1.9], [30.0, 34.0], Crate);
+        add([13.5, 15.0], [0.0, 1.5], [-18.0, -15.0], Crate);
+        add([27.0, 31.0], [0.0, 1.9], [17.0, 18.5], Crate);
+
+        use std::f32::consts::{FRAC_PI_2, PI};
+        let stand = |x: f32, floor: f32, z: f32| vec3(x, floor + crate::HALF.y + 0.01, z);
+        use PickupKind::*;
+        for s in [-1.0f32, 1.0] {
+            let turn = if s < 0.0 { PI } else { 0.0 };
+            for (x, y, z, yaw) in [
+                (0.0, 0.0, 36.5, 0.0),
+                (35.0, 0.0, 21.0, FRAC_PI_2),
+                (35.0, 9.0, -8.0, FRAC_PI_2),
+                (-34.0, 5.0, 35.0, 0.0),
+                (15.0, 0.0, -24.0, FRAC_PI_2),
+                (0.0, 0.0, 16.0, 0.0),
+            ] {
+                level.spawns.push(Spawn { pos: stand(x * s, y, z * s), yaw: yaw + turn });
+            }
+            for (x, y, z, kind) in [
+                (7.0, 12.5, 10.0, Rockets),
+                (0.0, 1.0, 10.8, Armor),
+                (7.5, 5.0, -16.0, Nails),
+                (25.0, 5.0, 9.0, Rockets),
+                (35.0, 9.0, 8.0, Health),
+                (32.0, 7.2, 32.0, Armor),
+                (-32.0, 5.0, 28.5, Nails),
+                (-28.5, 0.0, 35.5, Health),
+                (15.0, 0.0, -10.0, Nails),
+                (35.0, 0.0, 15.0, Shells),
+                (5.0, 0.0, 34.0, Health),
+                (12.5, 0.0, 14.0, Health),
+                (0.0, 0.0, 24.0, Shells),
+            ] {
+                level.pickups.push(Pickup { pos: vec3(x * s, y + 0.6, z * s), kind });
+            }
+            for (x, y, z) in [
+                // Nave, gallery and roof.
+                (0.0, 0.0, 6.0),
+                (0.0, 0.0, 14.5),
+                (7.5, 0.0, 0.0),
+                (2.5, 0.0, 17.0),
+                (7.5, 0.5, 18.6),
+                (7.5, 5.0, 9.0),
+                (7.5, 5.0, 0.0),
+                (7.5, 5.0, -7.5),
+                (7.5, 5.0, -16.0),
+                (7.0, 12.5, 0.0),
+                (7.0, 12.5, 10.0),
+                (0.0, 12.5, 14.0),
+                // Street, terrace and house roof.
+                (0.0, 0.0, 22.5),
+                (13.0, 0.0, 0.0),
+                (13.0, 0.0, 12.0),
+                (13.0, 0.0, -12.0),
+                (15.0, 5.0, -7.5),
+                (22.0, 5.0, -7.5),
+                (18.5, 5.0, 1.0),
+                (18.5, 0.0, 12.0),
+                (22.0, 5.0, 3.0),
+                (26.0, 5.0, 7.5),
+                (29.0, 7.0, 7.5),
+                (32.0, 9.0, 7.5),
+                (32.0, 9.0, 0.0),
+                (35.0, 9.0, -8.0),
+                (20.0, 11.0, 0.0),
+                // Squares and corners.
+                (5.5, 0.0, 33.0),
+                (-7.0, 0.0, 36.0),
+                (17.0, 0.0, 20.5),
+                (24.0, 0.0, 20.5),
+                (36.0, 0.0, 19.0),
+                (34.0, 0.0, 14.5),
+                (19.5, 0.0, 31.5),
+                (22.8, 2.4, 31.5),
+                (22.8, 4.8, 34.5),
+                (27.0, 7.2, 34.0),
+                (32.0, 7.2, 32.0),
+                (-17.0, 0.0, 24.0),
+                (-22.5, 0.0, 39.2),
+                (-18.5, 0.0, 36.5),
+                (-22.5, 5.0, 28.5),
+                (-28.0, 5.0, 28.5),
+                (-34.0, 5.0, 35.0),
+                (-28.5, 0.0, 28.5),
+                (-35.5, 0.0, 35.5),
+                (-28.5, 0.0, 20.5),
+            ] {
+                level.waypoints.push(stand(x * s, y, z * s));
+            }
         }
         level
     }

@@ -1,213 +1,172 @@
-//! The level, its lighting and its pickups.
+//! The camera, its picture, the moon and the pickups.
 
+use crate::art::Art;
 use crate::play::Eyes;
-use bevy::asset::RenderAssetUsages;
-use bevy::camera::Hdr;
+use bevy::anti_alias::smaa::Smaa;
+use bevy::audio::SpatialListener;
+use bevy::camera::{Hdr, RenderTarget};
 use bevy::core_pipeline::tonemapping::Tonemapping;
-use bevy::image::{ImageAddressMode, ImageFilterMode, ImageSampler, ImageSamplerDescriptor};
-use bevy::light::GlobalAmbientLight;
-use bevy::mesh::{Indices, PrimitiveTopology};
+use bevy::light::{
+    CascadeShadowConfigBuilder, FogVolume, GlobalAmbientLight, VolumetricFog, VolumetricLight,
+};
+use bevy::pbr::{DefaultOpaqueRendererMethod, ScreenSpaceReflections};
 use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
-use bevy::render::render_resource::{Extent3d, TextureDimension, TextureFormat};
+use bevy::render::render_resource::TextureFormat;
+use bevy::render::view::{ColorGrading, ColorGradingGlobal};
+use bevy::window::PrimaryWindow;
 use qf_net::{Arena, MatchInfo};
-use qf_sim::{PickupKind, Rng, Solid, Surface};
+use qf_sim::PickupKind;
+
+/// What distance fades into; the sky has the same colour at the horizon.
+pub const HAZE: [f32; 3] = [0.034, 0.045, 0.062];
 
 pub fn plugin(app: &mut App) {
-    app.insert_resource(ClearColor(Color::srgb(0.012, 0.018, 0.03)))
+    app.insert_resource(ClearColor(Color::BLACK))
+        // Reflections on the wet street need this way of drawing.
+        .insert_resource(DefaultOpaqueRendererMethod::deferred())
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.55, 0.68, 0.9),
-            brightness: 620.0,
+            brightness: 120.0,
             ..default()
         })
-        .add_systems(Startup, (camera_and_lights, build_level, place_pickups))
-        .add_systems(Update, show_pickups);
+        .insert_resource(Detail(0.7))
+        .add_systems(Startup, camera_and_moon)
+        .add_systems(
+            Update,
+            (fit_picture, place_pickups.run_if(resource_added::<Art>), show_pickups),
+        );
 }
 
-fn camera_and_lights(mut commands: Commands) {
+/// Size of the drawn picture compared with the window. The picture is stretched to fit;
+/// text is always sharp. Rain, fog and reflections cost time for every point drawn.
+#[derive(Resource)]
+struct Detail(f32);
+
+fn fit_picture(
+    keys: Res<ButtonInput<KeyCode>>,
+    window: Query<&Window, With<PrimaryWindow>>,
+    mut detail: ResMut<Detail>,
+    mut images: ResMut<Assets<Image>>,
+    mut nodes: Query<&mut ImageNode, With<Picture>>,
+    mut cameras: Query<&mut RenderTarget, With<Eyes>>,
+    mut drawn: Local<UVec2>,
+) {
+    if keys.just_pressed(KeyCode::F3) {
+        detail.0 = match detail.0 {
+            d if d < 0.6 => 0.7,
+            d if d < 0.9 => 1.0,
+            _ => 0.5,
+        };
+        info!("picture detail {}", detail.0);
+    }
+    let Ok(window) = window.single() else { return };
+    let size = (window.physical_size().as_vec2() * detail.0).as_uvec2().max(UVec2::splat(16));
+    if size == *drawn {
+        return;
+    }
+    *drawn = size;
+    let image = Image::new_target_texture(size.x, size.y, TextureFormat::Bgra8UnormSrgb, None);
+    let image = images.add(image);
+    for mut node in &mut nodes {
+        node.image = image.clone();
+    }
+    for mut target in &mut cameras {
+        *target = RenderTarget::Image(image.clone().into());
+    }
+}
+
+/// Shows what the camera sees, behind the text.
+#[derive(Component)]
+struct Picture;
+
+fn camera_and_moon(mut commands: Commands) {
+    commands.spawn((Camera2d, Msaa::Off, IsDefaultUiCamera));
+    commands.spawn((
+        Picture,
+        ImageNode::default(),
+        Node {
+            position_type: PositionType::Absolute,
+            width: percent(100),
+            height: percent(100),
+            ..default()
+        },
+        GlobalZIndex(-1),
+        Pickable::IGNORE,
+    ));
+    let [r, g, b] = HAZE;
     commands.spawn((
         Eyes,
         Camera3d::default(),
         Hdr,
+        Msaa::Off,
+        Smaa::default(),
+        ScreenSpaceReflections::default(),
+        SpatialListener::new(0.3),
         Projection::Perspective(PerspectiveProjection {
             fov: 74f32.to_radians(),
             near: 0.05,
+            far: 600.0,
             ..default()
         }),
         Tonemapping::TonyMcMapface,
         Bloom::NATURAL,
         DistanceFog {
-            color: Color::srgb(0.02, 0.035, 0.055),
-            falloff: FogFalloff::ExponentialSquared { density: 0.011 },
+            color: Color::linear_rgb(r, g, b),
+            falloff: FogFalloff::ExponentialSquared { density: 0.0065 },
+            ..default()
+        },
+        VolumetricFog { ambient_intensity: 0.0, step_count: 14, ..default() },
+        ColorGrading {
+            global: ColorGradingGlobal { exposure: 0.3, post_saturation: 1.1, ..default() },
             ..default()
         },
         Transform::default(),
         Visibility::default(),
     ));
+    // Steep enough to fall through the hole in the cathedral roof.
     commands.spawn((
         DirectionalLight {
-            color: Color::srgb(0.6, 0.75, 1.0),
-            illuminance: 3200.0,
+            color: Color::srgb(0.6, 0.76, 1.0),
+            illuminance: 2600.0,
             shadow_maps_enabled: true,
             ..default()
         },
-        Transform::from_xyz(14.0, 30.0, 9.0).looking_at(Vec3::ZERO, Vec3::Y),
+        CascadeShadowConfigBuilder { num_cascades: 3, maximum_distance: 80.0, ..default() }.build(),
+        VolumetricLight,
+        Transform::from_xyz(9.0, 30.0, 13.0).looking_at(Vec3::ZERO, Vec3::Y),
     ));
-    let amber = Color::srgb(1.0, 0.5, 0.15);
-    let teal = Color::srgb(0.1, 0.85, 0.9);
-    for (x, y, z, color) in [
-        (26.0, 7.0, 0.0, amber),
-        (-26.0, 7.0, 0.0, teal),
-        (0.0, 3.5, 24.0, teal),
-        (0.0, 3.5, -24.0, amber),
-        (0.0, 8.0, 3.0, amber),
-        (0.0, 8.0, -3.0, teal),
-    ] {
-        commands.spawn((
-            PointLight { color, intensity: 900_000.0, range: 26.0, ..default() },
-            Transform::from_xyz(x, y, z),
-        ));
-    }
-}
-
-/// A box whose texture repeats every two metres, so distances are easy to judge.
-fn box_mesh(solid: &Solid) -> Mesh {
-    let (lo, hi) = (solid.min, solid.max);
-    let (mut positions, mut normals, mut uvs, mut indices) = (vec![], vec![], vec![], vec![]);
-    for axis in 0..3 {
-        let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
-        for side in [-1.0f32, 1.0] {
-            let base = positions.len() as u32;
-            for (a, b) in [(0, 0), (1, 0), (1, 1), (0, 1)] {
-                let mut p = Vec3::ZERO;
-                p[axis] = if side > 0.0 { hi[axis] } else { lo[axis] };
-                p[u] = if a == 1 { hi[u] } else { lo[u] };
-                p[v] = if b == 1 { hi[v] } else { lo[v] };
-                let mut n = Vec3::ZERO;
-                n[axis] = side;
-                positions.push(p.to_array());
-                normals.push(n.to_array());
-                let uv = match axis {
-                    0 => Vec2::new(p.z, -p.y),
-                    1 => Vec2::new(p.x, p.z),
-                    _ => Vec2::new(p.x, -p.y),
-                };
-                uvs.push((uv / 2.0).to_array());
-            }
-            let order = if side > 0.0 { [0, 1, 2, 0, 2, 3] } else { [0, 2, 1, 0, 3, 2] };
-            indices.extend(order.map(|i| base + i));
-        }
-    }
-    Mesh::new(PrimitiveTopology::TriangleList, RenderAssetUsages::default())
-        .with_inserted_attribute(Mesh::ATTRIBUTE_POSITION, positions)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_NORMAL, normals)
-        .with_inserted_attribute(Mesh::ATTRIBUTE_UV_0, uvs)
-        .with_inserted_indices(Indices::U32(indices))
-}
-
-/// Worn stone slabs with dark joints.
-fn slab_texture() -> Image {
-    const SIZE: usize = 128;
-    let mut rng = Rng::new(3);
-    let mut data = Vec::with_capacity(SIZE * SIZE * 4);
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let row = y / 64;
-            let shifted = (x + row * 32) % 64;
-            let joint = shifted < 2 || y % 64 < 2;
-            let base = if joint { 70.0 } else { 205.0 + 18.0 * ((x + row * 32) / 64 % 2) as f32 };
-            let value = (base + rng.range(-16.0, 16.0)).clamp(0.0, 255.0) as u8;
-            data.extend([value, value, value, 255]);
-        }
-    }
-    let size = Extent3d { width: SIZE as u32, height: SIZE as u32, depth_or_array_layers: 1 };
-    let mut image = Image::new(
-        size,
-        TextureDimension::D2,
-        data,
-        TextureFormat::Rgba8UnormSrgb,
-        RenderAssetUsages::default(),
-    );
-    image.sampler = ImageSampler::Descriptor(ImageSamplerDescriptor {
-        address_mode_u: ImageAddressMode::Repeat,
-        address_mode_v: ImageAddressMode::Repeat,
-        mag_filter: ImageFilterMode::Linear,
-        min_filter: ImageFilterMode::Linear,
-        ..default()
-    });
-    image
-}
-
-fn build_level(
-    mut commands: Commands,
-    arena: Res<Arena>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-    mut images: ResMut<Assets<Image>>,
-) {
-    let texture = images.add(slab_texture());
-    let mut stone = |r, g, b, roughness| {
-        materials.add(StandardMaterial {
-            base_color: Color::srgb(r, g, b),
-            base_color_texture: Some(texture.clone()),
-            perceptual_roughness: roughness,
-            reflectance: 0.35,
+    commands.spawn((
+        FogVolume {
+            density_factor: 0.05,
+            absorption: 0.1,
+            fog_color: Color::srgb(0.7, 0.82, 1.0),
             ..default()
-        })
-    };
-    let floor = stone(0.26, 0.28, 0.32, 0.5);
-    let wall = stone(0.3, 0.3, 0.35, 0.85);
-    let platform = stone(0.42, 0.4, 0.4, 0.75);
-    let trim = stone(0.36, 0.27, 0.22, 0.6);
-    for solid in &arena.solids {
-        let material = match solid.surface {
-            Surface::Floor => &floor,
-            Surface::Wall => &wall,
-            Surface::Platform => &platform,
-            Surface::Trim => &trim,
-        };
-        commands.spawn((Mesh3d(meshes.add(box_mesh(solid))), MeshMaterial3d(material.clone())));
-    }
+        },
+        Transform::from_xyz(0.0, 14.0, 0.0).with_scale(Vec3::new(84.0, 30.0, 84.0)),
+    ));
 }
 
 #[derive(Component)]
 struct PickupView(usize);
 
-fn place_pickups(
-    mut commands: Commands,
-    arena: Res<Arena>,
-    mut meshes: ResMut<Assets<Mesh>>,
-    mut materials: ResMut<Assets<StandardMaterial>>,
-) {
+fn place_pickups(mut commands: Commands, arena: Res<Arena>, art: Res<Art>) {
     for (i, pickup) in arena.pickups.iter().enumerate() {
-        let (mesh, color) = match pickup.kind {
-            PickupKind::Health => {
-                (Mesh::from(Capsule3d::new(0.15, 0.3)), LinearRgba::rgb(0.2, 3.0, 0.8))
-            }
-            PickupKind::Armor => {
-                (Mesh::from(Torus::new(0.14, 0.34)), LinearRgba::rgb(3.5, 2.0, 0.2))
-            }
-            PickupKind::Shells => {
-                (Mesh::from(Cuboid::new(0.45, 0.3, 0.3)), LinearRgba::rgb(3.0, 0.7, 0.2))
-            }
-            PickupKind::Nails => {
-                (Mesh::from(Cuboid::new(0.22, 0.5, 0.22)), LinearRgba::rgb(0.2, 1.8, 3.2))
-            }
-            PickupKind::Rockets => {
-                (Mesh::from(Cone::new(0.2, 0.6)), LinearRgba::rgb(4.0, 0.3, 0.25))
-            }
+        let (name, glow, color) = match pickup.kind {
+            PickupKind::Health => ("pickup_health", "glow_green", Color::srgb(0.2, 1.0, 0.45)),
+            PickupKind::Armor => ("pickup_armor", "glow_amber", Color::srgb(1.0, 0.7, 0.2)),
+            PickupKind::Shells => ("pickup_shells", "glow_amber", Color::srgb(1.0, 0.5, 0.2)),
+            PickupKind::Nails => ("pickup_nails", "glow_teal", Color::srgb(0.2, 0.8, 1.0)),
+            PickupKind::Rockets => ("pickup_rockets", "glow_red", Color::srgb(1.0, 0.25, 0.2)),
         };
-        let material = StandardMaterial {
-            base_color: Color::srgb(0.1, 0.1, 0.1),
-            emissive: color,
+        let at = Transform::from_translation(pickup.pos).with_scale(Vec3::splat(1.15));
+        let entity = art.spawn(&mut commands, name, at, &[("glow", glow)]);
+        commands.entity(entity).insert(PickupView(i)).with_child(PointLight {
+            color,
+            intensity: 16_000.0,
+            range: 3.5,
             ..default()
-        };
-        commands.spawn((
-            PickupView(i),
-            Mesh3d(meshes.add(mesh)),
-            MeshMaterial3d(materials.add(material)),
-            Transform::from_translation(pickup.pos),
-        ));
+        });
     }
 }
 

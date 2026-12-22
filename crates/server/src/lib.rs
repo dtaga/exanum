@@ -75,7 +75,7 @@ pub fn build_server(config: ServerConfig) -> App {
     app.insert_resource(ReplicationMetadata::new(SEND_INTERVAL));
     app.insert_resource(config);
     app.insert_resource(Game {
-        rules: Match::new(Level::arena()),
+        rules: Match::new(Level::cathedral()),
         bots: HashMap::new(),
         next_bot: 1,
     });

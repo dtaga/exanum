@@ -142,7 +142,12 @@ fn vaults_a_two_metre_ledge_and_keeps_speed() {
 
 #[test]
 fn random_input_never_enters_a_solid_and_is_deterministic() {
-    let level = Level::arena();
+    for level in [Level::arena(), Level::cathedral()] {
+        play_randomly(&level);
+    }
+}
+
+fn play_randomly(level: &Level) {
     let play = || {
         let mut rng = Rng::new(7);
         let mut p = PlayerState::spawn(level.spawns[0].pos, 0.0);
@@ -159,7 +164,7 @@ fn random_input_never_enters_a_solid_and_is_deterministic() {
                 };
                 p.ammo = [50, 200, 30];
             }
-            step_player(&mut p, &cmd, &level, &[]);
+            step_player(&mut p, &cmd, level, &[]);
             assert!(p.pos.is_finite());
             assert!(!level.overlaps(p.pos, HALF), "inside a solid at {} on tick {tick}", p.pos);
             assert!(p.pos.y > -1.0, "fell out of the level at {}", p.pos);

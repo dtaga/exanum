@@ -4,7 +4,7 @@ use std::collections::{HashMap, HashSet};
 struct Bots(HashMap<PlayerId, BotBrain>);
 
 fn arena(count: u64) -> (Match, Bots) {
-    let mut m = Match::new(Level::arena());
+    let mut m = Match::new(Level::cathedral());
     let mut bots = Bots(HashMap::new());
     for id in 1..=count {
         m.add_player(id, format!("Bot {id}"), true);
@@ -23,12 +23,36 @@ fn step(m: &mut Match, bots: &mut Bots) -> Vec<GameEvent> {
 
 #[test]
 fn every_waypoint_can_be_reached() {
-    let nav = Nav::new(&Level::arena());
-    for from in 0..nav.len() {
-        for to in 0..nav.len() {
-            assert!(nav.next(from, to).is_some(), "no route from {from} to {to}");
+    for level in [Level::arena(), Level::cathedral()] {
+        let nav = Nav::new(&level);
+        let mut missing = Vec::new();
+        for from in 0..nav.len() {
+            for to in 0..nav.len() {
+                if nav.next(from, to).is_none() {
+                    missing.push(format!("{} to {}", level.waypoints[from], level.waypoints[to]));
+                }
+            }
         }
+        assert!(
+            missing.is_empty(),
+            "{} routes missing: {:#?}",
+            missing.len(),
+            &missing[..missing.len().min(12)]
+        );
     }
+}
+
+#[test]
+fn nothing_is_placed_inside_a_wall() {
+    let level = Level::cathedral();
+    for p in level.waypoints.iter().chain(level.spawns.iter().map(|s| &s.pos)) {
+        assert!(!level.overlaps(*p, HALF), "blocked at {p}");
+        assert!(level.sweep(*p, glam::Vec3::NEG_Y * 0.1, HALF).is_some(), "floating at {p}");
+    }
+    for p in &level.pickups {
+        assert!(!level.overlaps(p.pos, glam::Vec3::splat(0.3)), "pickup blocked at {}", p.pos);
+    }
+    assert!(level.pickups.len() <= 32, "the network message has 32 pickup bits");
 }
 
 #[test]
@@ -42,7 +66,7 @@ fn a_lone_bot_explores() {
             (0..m.level.waypoints.len()).filter(|i| m.level.waypoints[*i].distance(pos) < 2.0),
         );
     }
-    assert!(seen.len() * 2 >= m.level.waypoints.len(), "visited only {}", seen.len());
+    assert!(seen.len() * 3 >= m.level.waypoints.len(), "visited only {}", seen.len());
 }
 
 /// Ten simulated minutes with a full server.

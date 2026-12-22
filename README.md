@@ -1,8 +1,7 @@
 # Gothic Arena (working title)
 
 A fast, networked arena shooter in Rust: rocket jumps, strafe jumping and vaulting,
-heading towards a rain-soaked gothic megacity. This is the first playable version, in a
-plain test level.
+set in the cathedral district of a rain-soaked gothic megacity.
 
 ## Play
 
@@ -19,6 +18,8 @@ The first build takes a few minutes. Choose **Play solo with bots** to start at 
 | Left mouse | Fire |
 | 1 2 3, wheel | Shotgun, nailgun, rocket launcher |
 | Tab | Scores |
+| M | Music off and on |
+| F3 | Picture detail: 70%, 100% or 50% of the window |
 | Esc | Release the mouse; again to leave |
 
 **Go faster:** in the air, let go of W, hold A or D and turn smoothly the same way.
@@ -39,6 +40,21 @@ cargo run --release -p qf-server -- 27960 8
 ```
 
 There are no accounts or passwords: anyone who can reach the address can join.
+
+## Art and sound
+
+Everything is original and made by scripts; nothing was downloaded. Change a script, then
+run it with [Blender](https://www.blender.org) to rebuild its files:
+
+```bash
+blender -b --python tools/make_models.py
+```
+
+`make_textures.py` and `make_sounds.py` work the same way. To give the game to someone, put
+`crates/client/assets` next to the program as a folder called `assets`.
+
+The amber and teal half of the district faces the crimson and violet half, so colour tells
+you where you are.
 
 ## Code
 
