@@ -57,6 +57,7 @@ impl Command for Start {
     type Out = ();
 
     fn apply(self, world: &mut World) {
+        info!("starting: {self:?}");
         let name = field::<NameField>(world).unwrap_or_else(|| "Player".into());
         match begin(self, name, world) {
             Ok(session) => {
@@ -173,6 +174,8 @@ fn start_from_arguments(mut commands: Commands) {
 #[derive(Component)]
 struct MessageText;
 #[derive(Component)]
+pub struct SoloButton;
+#[derive(Component)]
 struct NameField;
 #[derive(Component)]
 struct AddressField;
@@ -232,10 +235,14 @@ fn show_menu(mut commands: Commands) {
     };
     commands.spawn((DespawnOnExit(Screen::Menu), column)).with_children(|menu| {
         menu.spawn(text("GOTHIC ARENA", 72.0, PALE));
-        menu.spawn((text("working title", 18.0, DIM), Node { margin: px(24).bottom(), ..default() }));
+        menu.spawn((
+            text("working title", 18.0, DIM),
+            Node { margin: px(24).bottom(), ..default() },
+        ));
         menu.spawn(text("Your name", 15.0, DIM));
         menu.spawn((NameField, input("Player")));
         menu.spawn((
+            SoloButton,
             button("Play solo with bots"),
             observe(|_: On<Activate>, mut c: Commands| c.queue(Start::Solo)),
         ));

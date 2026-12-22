@@ -17,7 +17,7 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(ClearColor(Color::srgb(0.012, 0.018, 0.03)))
         .insert_resource(GlobalAmbientLight {
             color: Color::srgb(0.55, 0.68, 0.9),
-            brightness: 260.0,
+            brightness: 620.0,
             ..default()
         })
         .add_systems(Startup, (camera_and_lights, build_level, place_pickups))
@@ -38,7 +38,7 @@ fn camera_and_lights(mut commands: Commands) {
         Bloom::NATURAL,
         DistanceFog {
             color: Color::srgb(0.02, 0.035, 0.055),
-            falloff: FogFalloff::ExponentialSquared { density: 0.014 },
+            falloff: FogFalloff::ExponentialSquared { density: 0.011 },
             ..default()
         },
         Transform::default(),
@@ -47,7 +47,7 @@ fn camera_and_lights(mut commands: Commands) {
     commands.spawn((
         DirectionalLight {
             color: Color::srgb(0.6, 0.75, 1.0),
-            illuminance: 1800.0,
+            illuminance: 3200.0,
             shadow_maps_enabled: true,
             ..default()
         },

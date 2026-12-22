@@ -3,11 +3,8 @@ use qf_sim::*;
 use std::f32::consts::FRAC_PI_2;
 
 fn level(extra: Option<Solid>) -> Level {
-    let mut solids = vec![Solid::new(
-        vec3(-200.0, -1.0, -200.0),
-        vec3(200.0, 0.0, 200.0),
-        Surface::Floor,
-    )];
+    let mut solids =
+        vec![Solid::new(vec3(-200.0, -1.0, -200.0), vec3(200.0, 0.0, 200.0), Surface::Floor)];
     solids.extend(extra);
     Level::from_solids(solids)
 }

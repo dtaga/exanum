@@ -12,10 +12,7 @@ pub fn plugin(app: &mut App) {
     app.insert_resource(Chance(Rng::new(11)))
         .add_systems(Startup, load)
         .add_systems(Update, animate)
-        .add_systems(
-            PostUpdate,
-            show_firing.after(CameraMoved).before(TransformSystems::Propagate),
-        )
+        .add_systems(PostUpdate, show_firing.after(CameraMoved).before(TransformSystems::Propagate))
         .add_systems(OnExit(Screen::Game), clear)
         .add_observer(explode);
 }

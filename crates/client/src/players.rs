@@ -1,13 +1,13 @@
 //! Other players, everyone's shots, and the weapon in the player's hands.
 
+use crate::Screen;
 use crate::effects::Explode;
 use crate::play::{CameraMoved, Eyes, Look, Mine};
-use crate::Screen;
 use bevy::light::NotShadowCaster;
 use bevy::prelude::*;
 use lightyear::prelude::{Controlled, Interpolated};
 use qf_net::{Arena, MatchInfo, NetPlayer, PlayerInfo};
-use qf_sim::{DT, HALF, Weapon};
+use qf_sim::{DT, Weapon};
 use std::collections::HashMap;
 
 pub fn plugin(app: &mut App) {
@@ -52,10 +52,10 @@ fn load_looks(
         robe: meshes.add(ConicalFrustum { radius_top: 0.24, radius_bottom: 0.42, height: 1.35 }),
         hood: meshes.add(Cone::new(0.27, 0.5)),
         face: meshes.add(Sphere::new(0.19)),
-        eyes: meshes.add(Cuboid::new(0.24, 0.045, 0.06)),
+        eyes: meshes.add(Cuboid::new(0.28, 0.07, 0.08)),
         gun: meshes.add(Cuboid::new(0.09, 0.12, 0.8)),
         cloth: materials.add(StandardMaterial {
-            base_color: Color::srgb(0.09, 0.085, 0.1),
+            base_color: Color::srgb(0.3, 0.28, 0.32),
             perceptual_roughness: 0.95,
             ..default()
         }),
@@ -79,19 +79,22 @@ fn dress_players(
     looks: Res<Looks>,
     mut meshes: ResMut<Assets<Mesh>>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    players: Query<(Entity, &PlayerInfo), (With<Interpolated>, Without<Controlled>, Without<Dressed>)>,
+    players: Query<
+        (Entity, &PlayerInfo),
+        (With<Interpolated>, Without<Controlled>, Without<Dressed>),
+    >,
 ) {
     for (entity, info) in &players {
         let hue = (info.id.wrapping_mul(0x9E37_79B9) >> 7) % 360;
         let bright = Color::hsl(hue as f32, 0.95, 0.55).to_linear();
         let glow = materials.add(StandardMaterial {
             base_color: Color::BLACK,
-            emissive: bright * 7.0,
+            emissive: bright * 16.0,
             ..default()
         });
         let sash = materials.add(StandardMaterial {
             base_color: bright.into(),
-            emissive: bright * 0.6,
+            emissive: bright * 5.0,
             ..default()
         });
         let cloth = MeshMaterial3d(looks.cloth.clone());
@@ -118,6 +121,11 @@ fn dress_players(
                 MeshMaterial3d(sash),
                 Transform::from_xyz(0.0, 0.05, 0.0),
             ));
+            // A faint aura so that nobody disappears in the shadows.
+            body.spawn((
+                PointLight { color: bright.into(), intensity: 45_000.0, range: 4.0, ..default() },
+                Transform::from_xyz(0.0, 0.3, -0.9),
+            ));
             body.spawn((
                 Mesh3d(looks.gun.clone()),
                 MeshMaterial3d(looks.dark.clone()),
@@ -127,9 +135,7 @@ fn dress_players(
     }
 }
 
-fn place_players(
-    mut players: Query<(&NetPlayer, &mut Transform, &mut Visibility), With<Dressed>>,
-) {
+fn place_players(mut players: Query<(&NetPlayer, &mut Transform, &mut Visibility), With<Dressed>>) {
     for (player, mut transform, mut visibility) in &mut players {
         transform.translation = player.0.pos;
         // Lean into the run a little.
@@ -245,7 +251,7 @@ fn make_weapons(
             ..default()
         })
     };
-    let (amber, teal, red) = (glow(6.0, 2.4, 0.4), glow(0.4, 4.5, 6.0), glow(7.0, 0.7, 0.3));
+    let (amber, teal, red) = (glow(1.6, 0.5, 0.05), glow(0.05, 0.9, 1.3), glow(1.8, 0.12, 0.05));
     let iron = looks.dark.clone();
     let mut block = |x, y, z| meshes.add(Cuboid::new(x, y, z));
     type Part = (Handle<Mesh>, Handle<StandardMaterial>, Vec3);
@@ -317,8 +323,9 @@ fn hold_weapon(
         let ease = 1.0 - (-14.0 * time.delta_secs()).exp();
         let current = sway.0;
         sway.0 += (bob - current) * ease;
-        let low = HALF.y * 0.0 - 0.15 - look.pitch * 0.02;
-        transform.translation = Vec3::new(0.16 + sway.0.x, low + sway.0.y, -0.36 + kick);
+        let low = -0.125 - look.pitch * 0.02;
+        transform.translation = Vec3::new(0.14 + sway.0.x, low + sway.0.y, -0.34 + kick);
+        transform.scale = Vec3::splat(0.72);
         transform.rotation = Quat::from_rotation_x(kick * 1.6);
     }
 }

@@ -1,6 +1,6 @@
 # Gothic neon arena shooter: design
 
-Status: draft, awaiting approval. "Quake Future" is only the folder name; the game needs its own name before any public release.
+Status: approved 2026-12-22. Stages 1 and 2 are built. "Quake Future" is only the folder name; the game needs its own name before any public release.
 
 ## Intent
 

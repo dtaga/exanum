@@ -10,9 +10,7 @@ use lightyear::prelude::input::native::ActionState;
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
 use qf_net::*;
-use qf_sim::{
-    BotBrain, GameEvent, Level, MAX_REWIND, Match, Phase, PickupKind, PlayerId, TICK_HZ,
-};
+use qf_sim::{BotBrain, GameEvent, Level, MAX_REWIND, Match, Phase, PickupKind, PlayerId, TICK_HZ};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
@@ -201,7 +199,10 @@ fn leave(
     }
 }
 
-fn receive_names(mut clients: Query<(&Plays, &mut MessageReceiver<Hello>)>, mut game: ResMut<Game>) {
+fn receive_names(
+    mut clients: Query<(&Plays, &mut MessageReceiver<Hello>)>,
+    mut game: ResMut<Game>,
+) {
     for (plays, mut receiver) in &mut clients {
         for hello in receiver.receive() {
             let name: String =
@@ -257,7 +258,13 @@ fn fill_with_bots(
 }
 
 fn info_of(p: &qf_sim::Player) -> PlayerInfo {
-    PlayerInfo { id: p.id, name: p.name.clone(), is_bot: p.is_bot, kills: p.kills, deaths: p.deaths }
+    PlayerInfo {
+        id: p.id,
+        name: p.name.clone(),
+        is_bot: p.is_bot,
+        kills: p.kills,
+        deaths: p.deaths,
+    }
 }
 
 type PlayerItem<'a> = (

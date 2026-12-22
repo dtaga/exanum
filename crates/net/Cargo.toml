@@ -10,3 +10,6 @@ bevy = { version = "=0.20.1", default-features = false, features = ["bevy_state"
 lightyear = { version = "=0.31.0", features = ["netcode", "udp", "input_native"] }
 qf-sim = { path = "../sim" }
 serde = { version = "1", features = ["derive"] }
+
+[lints]
+workspace = true

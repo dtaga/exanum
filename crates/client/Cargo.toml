@@ -12,3 +12,6 @@ lightyear = { version = "=0.31.0", features = ["netcode", "udp", "input_native"]
 qf-net = { path = "../net" }
 qf-server = { path = "../server" }
 qf-sim = { path = "../sim" }
+
+[lints]
+workspace = true

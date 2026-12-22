@@ -54,10 +54,10 @@
 - `PlayerCmd { forward: f32, right: f32, yaw: f32, pitch: f32, buttons: u8, weapon: u8 }`, `sanitized()`
 - `step_player(&mut PlayerState, &PlayerCmd, &Level, &[Target]) -> StepOutput`; `TICK_HZ = 64`, `DT`
 
-- [ ] Write failing tests: running reaches 10 m/s and no more; standing still stops within 1 s; jump apex is 1.3 to 1.6 m; strafe-jumping for 4 s exceeds 12 m/s; holding forward only while hopping stays at or below 10.5 m/s; 0.5 m steps are climbed; a 2 m ledge is climbed and keeps at least 90% of entry speed; players never end inside a solid after 20,000 random ticks; NaN input leaves finite state; identical inputs give identical states.
-- [ ] Run `cargo test -p qf-sim`; expect failure.
-- [ ] Implement. QuakeWorld acceleration: ground accel 10, friction 6, air wish-speed cap 0.8 m/s; gravity 25; jump 8.5.
-- [ ] Run again; expect pass. Commit.
+- [x] Write failing tests: running reaches 10 m/s and no more; standing still stops within 1 s; jump apex is 1.3 to 1.6 m; strafe-jumping for 4 s exceeds 12 m/s; holding forward only while hopping stays at or below 10.5 m/s; 0.5 m steps are climbed; a 2 m ledge is climbed and keeps at least 90% of entry speed; players never end inside a solid after 20,000 random ticks; NaN input leaves finite state; identical inputs give identical states.
+- [x] Run `cargo test -p qf-sim`; expect failure.
+- [x] Implement. QuakeWorld acceleration: ground accel 10, friction 6, air wish-speed cap 0.8 m/s; gravity 25; jump 8.5.
+- [x] Run again; expect pass. Commit.
 
 ### Task 2: Weapons
 
@@ -71,8 +71,8 @@
 | Nailgun | 11 | 0.1 s | 50 m/s | 0 / 200 |
 | Rocket | 100 direct, 100 splash falling to 0 at 4 m | 0.8 s | 28 m/s | 0 / 30 |
 
-- [ ] Write failing tests: fire rate per weapon; no fire without ammo; a rocket jump clears at least 4 m against 1.5 m for a plain jump; a point-blank rocket explodes on the near side of the wall; splash does not pass through walls; pellet spread is identical for identical state.
-- [ ] Implement, run, commit.
+- [x] Write failing tests: fire rate per weapon; no fire without ammo; a rocket jump clears at least 4 m against 1.5 m for a plain jump; a point-blank rocket explodes on the near side of the wall; splash does not pass through walls; pellet spread is identical for identical state.
+- [x] Implement, run, commit.
 
 ### Task 3: Match rules
 
@@ -80,8 +80,8 @@
 
 **Interfaces, produces:** `Match::new(Level)`, `add_player(PlayerId, name, is_bot)`, `remove_player(PlayerId)`, `set_cmd(PlayerId, PlayerCmd, rewind_ticks: f32)`, `step() -> Vec<GameEvent>`, `phase()`, `players()`.
 
-- [ ] Write failing tests: shotgun kills and scores; self-kill costs a point; mutual kill scores both; armor absorbs two thirds; pickups respawn; respawn after 1.5 s; match ends at 25 kills and at 10 minutes, then restarts after 10 s; rewinding hits a target where it was; rewind is limited to 200 ms; leaving while dead is safe.
-- [ ] Implement, run, commit.
+- [x] Write failing tests: shotgun kills and scores; self-kill costs a point; mutual kill scores both; armor absorbs two thirds; pickups respawn; respawn after 1.5 s; match ends at 25 kills and at 10 minutes, then restarts after 10 s; rewinding hits a target where it was; rewind is limited to 200 ms; leaving while dead is safe.
+- [x] Implement, run, commit.
 
 ### Task 4: Bots
 
@@ -89,8 +89,8 @@
 
 **Interfaces, produces:** `BotBrain::new(seed)`, `think(&mut self, me: PlayerId, game: &Match) -> PlayerCmd`.
 
-- [ ] Write failing tests: a bot visits at least half the waypoints in 90 s; 8 bots play 10 simulated minutes with every state finite, nobody inside a wall, and scores matching kill events; at least 10 kills happen.
-- [ ] Implement, run, commit.
+- [x] Write failing tests: a bot visits at least half the waypoints in 90 s; 8 bots play 10 simulated minutes with every state finite, nobody inside a wall, and scores matching kill events; at least 10 kills happen.
+- [x] Implement, run, commit.
 
 ### Task 5: Networking and server
 
@@ -98,21 +98,21 @@
 
 **Interfaces, produces:** `NetPlayer(PlayerState)`, `PlayerInfo`, `MatchInfo`, `ProtocolPlugin`, `ServerConfig { port, max_players: 8, fill_to }`, `build_server(ServerConfig) -> App`, `client_bundle(...)`.
 
-- [ ] Write failing tests with real UDP on localhost: a client connects and gets a player; held-forward input moves it on the server; under 100 ms round trip and 2% loss, the predicted position matches the server to within 0.1 m after stopping; a leaving client is replaced by a bot; two clients agree on scores.
-- [ ] Implement, run, commit.
+- [x] Write failing tests with real UDP on localhost: a client connects and gets a player; held-forward input moves it on the server; under 100 ms round trip and 2% loss, the predicted position matches the server to within 0.1 m after stopping; a leaving client is replaced by a bot; two clients agree on scores.
+- [x] Implement, run, commit.
 
 ### Task 6: Playable client
 
 **Files:** `crates/client/src/{main,menu,input,predict,view,effects,hud}.rs`.
 
-- [ ] Menu: Solo, Host, Join by address, Quit. Connection failures return here with a message.
-- [ ] Mouse look, WASD, space, 1/2/3 and wheel for weapons, Esc releases the mouse, Tab shows scores.
-- [ ] First-person weapon, other players, projectiles, tracers, explosions, HUD, scoreboard, kill feed.
-- [ ] `--shot <path>` development option: plays for a few seconds, saves a screenshot, exits.
-- [ ] Run it, look at the screenshots, fix what looks wrong. Commit.
+- [x] Menu: Solo, Host, Join by address, Quit. Connection failures return here with a message.
+- [x] Mouse look, WASD, space, 1/2/3 and wheel for weapons, Esc releases the mouse, Tab shows scores.
+- [x] First-person weapon, other players, projectiles, tracers, explosions, HUD, scoreboard, kill feed.
+- [x] `--shot <path>` development option: plays for a few seconds, saves a screenshot, exits.
+- [x] Run it, look at the screenshots, fix what looks wrong. Commit.
 
 ### Task 7: Whole-game check
 
-- [ ] `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`.
-- [ ] 8-player match with bots for 10 minutes on the real server with no crash or score disagreement.
-- [ ] README with how to run, controls and hosting. Commit.
+- [x] `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings`, `cargo fmt --check`.
+- [x] 8-player match with bots for 10 minutes on the real server with no crash or score disagreement.
+- [x] README with how to run, controls and hosting. Commit.

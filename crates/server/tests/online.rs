@@ -133,7 +133,10 @@ fn prediction_agrees_with_the_server_under_lag_and_loss() {
     for i in 0..12 {
         let yaw = before.yaw + i as f32 * 0.5;
         let buttons = if i % 3 == 0 { qf_sim::JUMP } else { 0 };
-        hold(&mut net.clients[0], PlayerCmd { forward: 1.0, right: 0.5, yaw, buttons, ..default() });
+        hold(
+            &mut net.clients[0],
+            PlayerCmd { forward: 1.0, right: 0.5, yaw, buttons, ..default() },
+        );
         net.pump(0.25);
     }
     hold(&mut net.clients[0], PlayerCmd::default());
@@ -236,4 +239,45 @@ fn hosting_uses_a_thread_that_stops_when_dropped() {
     assert!(ServerThread::start(config.clone()).is_err(), "the port should be taken");
     drop(server);
     ServerThread::start(config).expect("the port should be free again");
+}
+
+/// Ten minutes of game time with eight players, one of them connected over the
+/// network. Both sides run on a simulated clock, so it takes far less real time.
+#[test]
+fn a_ten_minute_match_stays_in_agreement() {
+    use bevy::time::TimeUpdateStrategy;
+    let mut net = Net::new(8);
+    net.add_client(None);
+    net.until("all eight are known", |n| scores(&mut n.clients[0]).len() == 8);
+    net.server.insert_resource(TimeUpdateStrategy::ManualDuration(TICK));
+    net.clients[0].insert_resource(TimeUpdateStrategy::ManualDuration(TICK));
+    let mut deaths = 0;
+    for tick in 0..qf_sim::ticks(600.0) {
+        if tick % 32 == 0 {
+            let yaw = tick as f32 * 0.01;
+            let cmd = PlayerCmd { forward: 1.0, yaw, buttons: qf_sim::FIRE, ..default() };
+            hold(&mut net.clients[0], cmd);
+        }
+        net.server.update();
+        net.clients[0].update();
+        let players = net.server.world().resource::<Game>().rules.players();
+        assert_eq!(players.len(), 8);
+        deaths = deaths.max(players.iter().map(|p| p.deaths).sum());
+    }
+    assert!(deaths > 10, "only {deaths} deaths in one match");
+    assert!(own_state(&mut net.clients[0]).is_some(), "lost the connection");
+    net.server.insert_resource(TimeUpdateStrategy::Automatic);
+    net.clients[0].insert_resource(TimeUpdateStrategy::Automatic);
+    net.until("the client shows what the server has", |n| {
+        let truth: BTreeMap<_, _> = n
+            .server
+            .world()
+            .resource::<Game>()
+            .rules
+            .players()
+            .iter()
+            .map(|p| (p.name.clone(), (p.kills, p.deaths)))
+            .collect();
+        scores(&mut n.clients[0]) == truth
+    });
 }

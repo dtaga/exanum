@@ -80,8 +80,7 @@ pub fn connect(
 
 /// Leaves the server and removes everything it sent.
 pub fn leave(world: &mut World) {
-    let clients: Vec<Entity> =
-        world.query_filtered::<Entity, With<Client>>().iter(world).collect();
+    let clients: Vec<Entity> = world.query_filtered::<Entity, With<Client>>().iter(world).collect();
     for entity in clients {
         world.trigger(Disconnect { entity });
         world.flush();
@@ -106,9 +105,7 @@ fn say_hello(
 }
 
 fn claim_player(on: On<Add<Controlled>>, mut commands: Commands) {
-    commands
-        .entity(on.entity)
-        .insert((InputMarker::<Input>::default(), PreviousPos::default()));
+    commands.entity(on.entity).insert((InputMarker::<Input>::default(), PreviousPos::default()));
 }
 
 fn write_input(

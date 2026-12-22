@@ -58,7 +58,7 @@ fn build(mut commands: Commands, mut feedback: ResMut<Feedback>) {
         ..default()
     };
     let corner = |left: Option<f32>, right: Option<f32>, top: Option<f32>, bottom: Option<f32>| {
-        let at = |v: Option<f32>| v.map_or(auto(), |v| px(v));
+        let at = |v: Option<f32>| v.map_or(auto(), px);
         Node {
             position_type: PositionType::Absolute,
             left: at(left),
@@ -72,12 +72,7 @@ fn build(mut commands: Commands, mut feedback: ResMut<Feedback>) {
         hud.spawn((HurtOverlay, full.clone(), BackgroundColor(Color::NONE)));
         hud.spawn(full.clone()).with_child((
             HitMarker,
-            Node {
-                width: px(5),
-                height: px(5),
-                border_radius: BorderRadius::MAX,
-                ..default()
-            },
+            Node { width: px(5), height: px(5), border_radius: BorderRadius::MAX, ..default() },
             BackgroundColor(PALE),
         ));
         hud.spawn((Line::Health, text("", 44.0, PALE), corner(Some(40.0), None, None, Some(30.0))));
@@ -105,10 +100,8 @@ fn build(mut commands: Commands, mut feedback: ResMut<Feedback>) {
         ));
         hud.spawn((ScorePanel, full, Visibility::Hidden)).with_child((
             Line::Scores,
-            Text::default(),
-            TextColor(PALE),
-            // Columns line up only if every character is equally wide.
-            TextFont { font: FontSource::monospace(), font_size: 20.0.into(), ..default() },
+            // Columns line up because every character of the default font is equally wide.
+            text("", 20.0, PALE),
             Node { padding: px(30).all(), ..default() },
             BackgroundColor(Color::BLACK.with_alpha(0.8)),
         ));

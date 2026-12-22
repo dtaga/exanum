@@ -125,7 +125,8 @@ pub fn splash(distance: f32) -> f32 {
 pub fn splash_at(level: &Level, explosion: Vec3, player: Vec3) -> f32 {
     let nearest = explosion.clamp(player - HALF, player + HALF);
     let strength = splash(explosion.distance(nearest));
-    let visible = || level.line_of_sight(explosion, player) || level.line_of_sight(explosion, nearest);
+    let visible =
+        || level.line_of_sight(explosion, player) || level.line_of_sight(explosion, nearest);
     if strength > 0.0 && visible() { strength } else { 0.0 }
 }
 

@@ -23,11 +23,24 @@ pub enum Phase {
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GameEvent {
-    Damage { attacker: Option<PlayerId>, victim: PlayerId, amount: f32 },
-    Kill { killer: Option<PlayerId>, victim: PlayerId, weapon: Option<Weapon> },
-    Pickup { player: PlayerId, kind: PickupKind },
+    Damage {
+        attacker: Option<PlayerId>,
+        victim: PlayerId,
+        amount: f32,
+    },
+    Kill {
+        killer: Option<PlayerId>,
+        victim: PlayerId,
+        weapon: Option<Weapon>,
+    },
+    Pickup {
+        player: PlayerId,
+        kind: PickupKind,
+    },
     /// A rocket hit a player. Clients work out explosions against walls themselves.
-    Explosion { pos: Vec3 },
+    Explosion {
+        pos: Vec3,
+    },
     MatchEnded,
     MatchStarted,
 }

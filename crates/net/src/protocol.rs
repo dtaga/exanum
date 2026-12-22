@@ -68,13 +68,26 @@ pub struct Hello {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Notice {
     /// The receiver hurt somebody.
-    Hit { amount: u16 },
+    Hit {
+        amount: u16,
+    },
     /// The receiver was hurt.
-    Hurt { amount: u16, from: Option<Vec3> },
-    Kill { killer: Option<String>, victim: String, weapon: Option<Weapon> },
-    Pickup { text: String },
+    Hurt {
+        amount: u16,
+        from: Option<Vec3>,
+    },
+    Kill {
+        killer: Option<String>,
+        victim: String,
+        weapon: Option<Weapon>,
+    },
+    Pickup {
+        text: String,
+    },
     /// A rocket hit a player here.
-    Explosion { pos: Vec3 },
+    Explosion {
+        pos: Vec3,
+    },
 }
 
 /// Reliable, ordered channel for [`Hello`] and [`Notice`].

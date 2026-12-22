@@ -74,7 +74,12 @@ fn strafe_jumping_gains_speed_but_forward_hopping_does_not() {
     run(&mut strafe, forward(), &level, 64);
     let mut fastest_plain = 0f32;
     for _ in 0..4 * TICK_HZ {
-        step_player(&mut plain, &PlayerCmd { forward: 1.0, buttons: JUMP, ..Default::default() }, &level, &[]);
+        step_player(
+            &mut plain,
+            &PlayerCmd { forward: 1.0, buttons: JUMP, ..Default::default() },
+            &level,
+            &[],
+        );
         fastest_plain = fastest_plain.max(plain.speed());
         // Hold right and keep the view turned along the direction of travel.
         let yaw = (-strafe.vel.x).atan2(-strafe.vel.z);
@@ -107,7 +112,12 @@ fn climbs_steps_without_jumping() {
 fn walls_block() {
     let level = with_box(vec3(-50.0, 0.0, -30.0), vec3(50.0, 9.0, -4.0));
     let mut p = standing();
-    run(&mut p, PlayerCmd { forward: 1.0, buttons: JUMP, ..Default::default() }, &level, 3 * TICK_HZ);
+    run(
+        &mut p,
+        PlayerCmd { forward: 1.0, buttons: JUMP, ..Default::default() },
+        &level,
+        3 * TICK_HZ,
+    );
     assert!(p.pos.z >= -4.0 + HALF.z, "went through the wall: {}", p.pos);
 }
 

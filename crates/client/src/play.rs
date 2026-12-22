@@ -111,19 +111,13 @@ fn control(
         look.life = Some(me.0.spawn_count);
         look.height = None;
         let near = |s: &&qf_sim::Spawn| s.pos.distance_squared(me.0.pos);
-        if let Some(spawn) =
-            arena.spawns.iter().min_by(|a, b| near(a).total_cmp(&near(b)))
-        {
+        if let Some(spawn) = arena.spawns.iter().min_by(|a, b| near(a).total_cmp(&near(b))) {
             (look.yaw, look.pitch) = (spawn.yaw, 0.0);
         }
     }
     if !look.mouse_held {
-        cmd.0 = PlayerCmd {
-            yaw: look.yaw,
-            pitch: look.pitch,
-            weapon: look.weapon as u8,
-            ..default()
-        };
+        cmd.0 =
+            PlayerCmd { yaw: look.yaw, pitch: look.pitch, weapon: look.weapon as u8, ..default() };
         return;
     }
 

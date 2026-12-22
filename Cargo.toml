@@ -7,6 +7,10 @@ edition = "2024"
 version = "0.1.0"
 rust-version = "1.97.1"
 
+[workspace.lints.clippy]
+# Engine queries are long types by nature; naming each one hides what it reads.
+type_complexity = "allow"
+
 # Our code stays debuggable; dependencies are optimised so debug builds are playable.
 [profile.dev]
 opt-level = 1
