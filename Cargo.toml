@@ -1,0 +1,16 @@
+[workspace]
+resolver = "3"
+members = ["crates/sim", "crates/net", "crates/server", "crates/client"]
+
+[workspace.package]
+edition = "2024"
+version = "0.1.0"
+rust-version = "1.97.1"
+
+# Our code stays debuggable; dependencies are optimised so debug builds are playable.
+[profile.dev]
+opt-level = 1
+debug = "line-tables-only"
+[profile.dev.package."*"]
+opt-level = 3
+debug = false

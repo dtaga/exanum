@@ -1,0 +1,10 @@
+[package]
+name = "qf-sim"
+description = "Every game rule, with no engine or network code"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+glam = { version = "0.33", features = ["serde"] }
+serde = { version = "1", features = ["derive"] }
