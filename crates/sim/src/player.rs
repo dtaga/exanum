@@ -17,6 +17,9 @@ const STOP_SPEED: f32 = 3.0;
 /// Air control works by letting a turn add up to this much speed sideways.
 /// Strafe jumping comes from it.
 const AIR_SPEED_CAP: f32 = 0.8;
+/// Below this speed air movement responds directly, so a standing jump can still
+/// reach a ledge. It is far too slow to help a player who is already running.
+const AIR_START_SPEED: f32 = 5.0;
 const GRAVITY: f32 = 25.0;
 const JUMP_SPEED: f32 = 8.5;
 const MAX_SPEED: f32 = 38.0;
@@ -67,8 +70,8 @@ pub struct PlayerState {
     pub yaw: f32,
     pub pitch: f32,
     pub grounded: bool,
-    vault_ticks: u8,
-    vault_vel: Vec2,
+    pub(crate) vault_ticks: u8,
+    pub(crate) vault_vel: Vec2,
     pub health: i16,
     pub armor: i16,
     pub ammo: [u8; 3],
@@ -201,7 +204,8 @@ fn step_movement(p: &mut PlayerState, cmd: &PlayerCmd, level: &Level) {
         }
         accelerate(p, wish, f32::INFINITY);
     } else {
-        accelerate(p, wish, AIR_SPEED_CAP);
+        let slow = p.speed() < AIR_START_SPEED;
+        accelerate(p, wish, if slow { AIR_START_SPEED } else { AIR_SPEED_CAP });
     }
 
     // Half before and half after the move keeps jump height independent of the step length.

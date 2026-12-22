@@ -86,6 +86,15 @@ fn strafe_jumping_gains_speed_but_forward_hopping_does_not() {
 }
 
 #[test]
+fn a_standing_jump_can_be_steered() {
+    let (level, mut p) = (flat(), standing());
+    step_player(&mut p, &PlayerCmd { buttons: JUMP, ..Default::default() }, &level, &[]);
+    run(&mut p, forward(), &level, 30);
+    assert!(!p.grounded);
+    assert!((4.0..=6.5).contains(&p.speed()), "speed {}", p.speed());
+}
+
+#[test]
 fn climbs_steps_without_jumping() {
     let level = with_box(vec3(-5.0, 0.0, -30.0), vec3(5.0, 0.5, -4.0));
     let mut p = standing();
