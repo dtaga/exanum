@@ -6751,6 +6751,10 @@ name = "qf-client"
 version = "0.1.0"
 dependencies = [
  "bevy",
+ "lightyear",
+ "qf-net",
+ "qf-server",
+ "qf-sim",
 ]
 
 [[package]]

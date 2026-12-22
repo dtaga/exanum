@@ -47,7 +47,7 @@ impl Plugin for ClientNetPlugin {
 pub struct LocalName(pub String);
 
 /// Starts connecting to a server and returns the connection entity.
-/// Despawn it, or trigger [`Disconnect`], to leave.
+/// Use [`leave`] to end the connection.
 pub fn connect(
     world: &mut World,
     server: SocketAddr,
@@ -76,6 +76,24 @@ pub fn connect(
         .id();
     world.trigger(Connect { entity });
     Ok(entity)
+}
+
+/// Leaves the server and removes everything it sent.
+pub fn leave(world: &mut World) {
+    let clients: Vec<Entity> =
+        world.query_filtered::<Entity, With<Client>>().iter(world).collect();
+    for entity in clients {
+        world.trigger(Disconnect { entity });
+        world.flush();
+        world.despawn(entity);
+    }
+    let received: Vec<Entity> = world
+        .query_filtered::<Entity, Or<(With<NetPlayer>, With<PlayerInfo>, With<MatchInfo>)>>()
+        .iter(world)
+        .collect();
+    for entity in received {
+        world.despawn(entity);
+    }
 }
 
 fn say_hello(

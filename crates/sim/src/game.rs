@@ -26,6 +26,8 @@ pub enum GameEvent {
     Damage { attacker: Option<PlayerId>, victim: PlayerId, amount: f32 },
     Kill { killer: Option<PlayerId>, victim: PlayerId, weapon: Option<Weapon> },
     Pickup { player: PlayerId, kind: PickupKind },
+    /// A rocket hit a player. Clients work out explosions against walls themselves.
+    Explosion { pos: Vec3 },
     MatchEnded,
     MatchStarted,
 }
@@ -213,6 +215,9 @@ impl Match {
                 self.fire_shotgun(i, &mut hurts);
             }
             for impact in &out.impacts {
+                if impact.weapon == Weapon::Rocket && impact.direct.is_some() {
+                    self.events.push(GameEvent::Explosion { pos: impact.pos });
+                }
                 self.resolve_impact(i, impact, &mut hurts, &mut pushes);
             }
         }

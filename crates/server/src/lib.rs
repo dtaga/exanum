@@ -335,6 +335,7 @@ fn notice_for(me: PlayerId, event: &GameEvent, rules: &Match) -> Option<Notice> 
             victim: name(victim),
             weapon,
         }),
+        GameEvent::Explosion { pos } => Some(Notice::Explosion { pos }),
         GameEvent::Pickup { player, kind } if player == me => {
             let text = match kind {
                 PickupKind::Health => "+25 health",

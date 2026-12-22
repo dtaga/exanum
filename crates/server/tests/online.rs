@@ -173,6 +173,22 @@ fn a_leaving_player_is_replaced_by_a_bot() {
 }
 
 #[test]
+fn the_same_client_can_leave_and_join_again() {
+    let mut net = Net::new(2);
+    net.add_client(None);
+    for round in 0..2 {
+        net.until("the client has a player", |n| own_state(&mut n.clients[0]).is_some());
+        net.pump(0.5);
+        let addr = net.addr;
+        leave(net.clients[0].world_mut());
+        net.pump(0.2);
+        assert!(scores(&mut net.clients[0]).is_empty(), "players left behind, round {round}");
+        connect(net.clients[0].world_mut(), addr, 50 + round, "Client 1".into(), None).unwrap();
+    }
+    net.until("the client is back", |n| own_state(&mut n.clients[0]).is_some());
+}
+
+#[test]
 fn clients_agree_on_the_score() {
     let mut net = Net::new(8);
     net.add_client(None);

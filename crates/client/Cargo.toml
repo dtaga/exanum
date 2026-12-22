@@ -1,7 +1,14 @@
 [package]
 name = "qf-client"
-version = "0.1.0"
-edition = "2024"
+description = "The game: menu, controls, drawing and effects"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+default-run = "qf-client"
 
 [dependencies]
 bevy = "=0.20.1"
+lightyear = { version = "=0.31.0", features = ["netcode", "udp", "input_native"] }
+qf-net = { path = "../net" }
+qf-server = { path = "../server" }
+qf-sim = { path = "../sim" }

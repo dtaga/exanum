@@ -73,6 +73,8 @@ pub enum Notice {
     Hurt { amount: u16, from: Option<Vec3> },
     Kill { killer: Option<String>, victim: String, weapon: Option<Weapon> },
     Pickup { text: String },
+    /// A rocket hit a player here.
+    Explosion { pos: Vec3 },
 }
 
 /// Reliable, ordered channel for [`Hello`] and [`Notice`].
