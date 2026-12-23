@@ -1,7 +1,7 @@
 # Exanum
 
 A fast, networked arena shooter in Rust: rocket jumps, strafe jumping and vaulting,
-set in the cathedral district of a rain-soaked gothic megacity.
+set in the cathedral district of a rain-soaked gothic megacity. Inspired by Quake.
 
 Website: [exanum.com](https://exanum.com)
 

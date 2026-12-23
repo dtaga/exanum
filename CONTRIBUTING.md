@@ -1,7 +1,7 @@
 # Helping out
 
 Bug reports, ideas and pull requests are all welcome. Issues labelled
-[`good first issue`](https://github.com/dtaga/gothic-arena/labels/good%20first%20issue)
+[`good first issue`](https://github.com/dtaga/exanum/labels/good%20first%20issue)
 are small and explain where to begin.
 
 ## Reporting a problem
