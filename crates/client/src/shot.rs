@@ -102,7 +102,8 @@ fn wait_for_drawing(
     mut exit: MessageWriter<AppExit>,
 ) {
     let (shaders, pictures) = (SHADERS.load(Ordering::Relaxed), pictures.iter().count());
-    if shaders + pictures > 0 {
+    // It takes a few frames to find out which shaders are needed.
+    if shaders + pictures > 0 || *frames < 30 {
         waited.0 += time.delta_secs();
     }
     *frames += 1;
@@ -353,6 +354,13 @@ fn direct(
     }
     *next += 1;
     info!("{step:?}, cursor at {:?}", size.cursor_position());
+    // The first picture is of the menu; after that it has to be playing.
+    if option("--smoke") && *shots > 0 && !matches!(step, Step::Horde) && me.is_empty() {
+        error!("not in the match");
+        exit.write(AppExit::error());
+        *next = script.len();
+        return;
+    }
     match *step {
         Step::Point => {
             let Ok(button) = solo.single() else { return };

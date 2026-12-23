@@ -85,7 +85,8 @@ jobs:
           docker run --rm --cap-add SYS_PTRACE -v "$PWD:/game" -w /game ubuntu:24.04 bash -c "
           apt-get update -qq &&
           DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gdb libasound2t64 libudev1
-          libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 mesa-vulkan-drivers procps xauth xvfb > /dev/null &&
+          libwayland-client0 libx11-xcb1 libxcursor1 libxi6 libxkbcommon0 libxkbcommon-x11-0 libxrandr2
+          mesa-vulkan-drivers procps xauth xvfb > /dev/null &&
           tools/package/start.sh linux started"
       - if: always()
         uses: actions/upload-artifact@v4

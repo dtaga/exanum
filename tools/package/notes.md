@@ -10,8 +10,8 @@ An early version: deathmatch with bots or online, and co-op Horde for one to fou
 On a Mac, try to open it once, then go to System Settings > Privacy & Security and choose **Open Anyway**.
 On Windows, choose **More info**, then **Run anyway**.
 
-**On Linux** the game needs a Vulkan driver and the library `libxkbcommon-x11` (on Ubuntu:
-`sudo apt install libxkbcommon-x11-0 mesa-vulkan-drivers`). Without a graphics card it is very slow,
+**On Linux** the game needs a Vulkan driver and a few libraries which most desktops have
+(on Ubuntu: `sudo apt install libxcursor1 libxi6 libxkbcommon-x11-0 libxrandr2 mesa-vulkan-drivers`). Without a graphics card it is very slow,
 and on Ubuntu 22.04 it then freezes; 24.04 works.
 
 Everyone in a match needs the same version. It has been played on Macs with Apple chips. On Windows

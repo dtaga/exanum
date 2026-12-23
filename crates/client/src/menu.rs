@@ -7,7 +7,7 @@ use bevy::prelude::*;
 use bevy::text::{EditableText, TextCursorStyle};
 use bevy::ui_widgets::{Activate, Button, TextInput, observe};
 use lightyear::prelude::client::{Connected, Disconnected};
-use qf_net::{DEFAULT_PORT, MAX_PLAYERS, connect, leave};
+use qf_net::{DEFAULT_PORT, MAX_PLAYERS, SILENCE_SECS, connect_with_patience, leave};
 use qf_server::{ServerConfig, ServerThread};
 use qf_sim::{HORDE_PLAYERS, Mode};
 use std::hash::{BuildHasher, RandomState};
@@ -74,6 +74,9 @@ impl Command for Start {
 }
 
 fn begin(start: Start, name: String, world: &mut World) -> Result<Session, String> {
+    // A slow computer can stand still for a while when a match begins. That should not
+    // throw it out of a match which it runs itself.
+    let silence = if matches!(start, Start::Join(_)) { SILENCE_SECS } else { 30 };
     let mut session = Session::default();
     let addr = match start {
         Start::Solo(mode) => {
@@ -94,7 +97,8 @@ fn begin(start: Start, name: String, world: &mut World) -> Result<Session, Strin
         Start::Join(text) => resolve(&text)?,
     };
     let id = RandomState::new().hash_one(std::time::SystemTime::now()) >> 1;
-    let connection = connect(world, addr, id, name, None).map_err(|e| e.to_string())?;
+    let connection =
+        connect_with_patience(world, addr, id, name, None, silence).map_err(|e| e.to_string())?;
     session.connection = Some(connection);
     Ok(session)
 }

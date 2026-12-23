@@ -49,4 +49,8 @@ count=$(find shots -type f | wc -l | tr -d ' ')
 drawn=$(find shots -type f -size +50k | wc -l | tr -d ' ')
 echo "::notice title=$system started::exit $code after $seconds s, $count pictures, $drawn not blank; $waiting; $adapter"
 grep -E "ERROR|WARN|panicked" plain.log | cut -c1-300 | sort | uniq -c | head -8 | sed 's/^/::warning::/'
-[ "$code" = 0 ] && [ "$count" -eq 4 ] && [ "$drawn" -eq 4 ]
+# It has to stay in the match until the end.
+lost=$(grep -cE "qf_server: player .* left|menu: disconnected" plain.log)
+joined=$(grep -cE "qf_server: .* joined" plain.log)
+echo "joined $joined times, lost the match $lost times"
+[ "$joined" -ge 1 ] && [ "$lost" -eq 0 ] && [ "$code" = 0 ] && [ "$count" -eq 4 ] && [ "$drawn" -eq 4 ]

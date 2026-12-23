@@ -46,6 +46,9 @@ impl Plugin for ClientNetPlugin {
 #[derive(Component, Clone)]
 pub struct LocalName(pub String);
 
+/// Seconds without a sign of life after which a connection counts as lost.
+pub const SILENCE_SECS: i32 = 5;
+
 /// Starts connecting to a server and returns the connection entity.
 /// Use [`leave`] to end the connection.
 pub fn connect(
@@ -55,13 +58,26 @@ pub fn connect(
     name: String,
     conditions: Option<LinkConditionerConfig>,
 ) -> Result<Entity> {
+    connect_with_patience(world, server, client_id, name, conditions, SILENCE_SECS)
+}
+
+/// The same, with another limit than [`SILENCE_SECS`].
+pub fn connect_with_patience(
+    world: &mut World,
+    server: SocketAddr,
+    client_id: u64,
+    name: String,
+    conditions: Option<LinkConditionerConfig>,
+    silence_secs: i32,
+) -> Result<Entity> {
     let auth = Authentication::Manual {
         server_addr: server,
         client_id,
         private_key: OPEN_KEY,
         protocol_id: PROTOCOL_ID,
     };
-    let config = NetcodeConfig { client_timeout_secs: 5, token_expire_secs: -1, ..default() };
+    let config =
+        NetcodeConfig { client_timeout_secs: silence_secs, token_expire_secs: -1, ..default() };
     let entity = world
         .spawn((
             Client,
