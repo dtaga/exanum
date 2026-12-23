@@ -34,7 +34,7 @@ impl Play {
     }
 }
 
-const NAMES: [&str; 18] = [
+const NAMES: [&str; 23] = [
     "shotgun",
     "nailgun",
     "launch",
@@ -53,6 +53,11 @@ const NAMES: [&str; 18] = [
     "glass",
     "crumble",
     "splinter",
+    "screech",
+    "swipe",
+    "roar",
+    "wreckage",
+    "horn",
 ];
 
 #[derive(Resource)]
@@ -147,7 +152,7 @@ fn follow_players(
                 Play::at(name, feet, volume)
             });
         };
-        if before.alive && !now.alive {
+        if before.alive && !now.alive && !p.body.is_monster() {
             sound("death", 0.8);
         }
         if !now.alive || !before.alive {
@@ -171,7 +176,19 @@ fn follow_players(
     }
 }
 
-fn start_of_match(mut commands: Commands, info: Query<&MatchInfo>, mut was_playing: Local<bool>) {
+fn start_of_match(
+    mut commands: Commands,
+    info: Query<&MatchInfo>,
+    mut was_playing: Local<bool>,
+    mut fighting: Local<bool>,
+) {
+    // A horn for every wave, a bell when it is beaten.
+    let horde = info.iter().next().filter(|i| i.playing).and_then(|i| i.horde);
+    let wave = horde.is_some_and(|h| h.monsters > 0);
+    if wave != *fighting && horde.is_some() {
+        commands.trigger(if wave { Play::here("horn", 0.6) } else { Play::here("bell", 0.4) });
+    }
+    *fighting = wave;
     let playing = info.iter().next().is_some_and(|i| i.playing);
     if playing != *was_playing {
         commands.trigger(Play::here("bell", 0.5));

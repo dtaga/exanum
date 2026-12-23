@@ -3,6 +3,8 @@ use glam::{Vec3, Vec3Swizzles};
 use std::collections::VecDeque;
 use std::f32::consts::PI;
 
+type Routes = Vec<Vec<Option<usize>>>;
+
 /// Routes between waypoints. Links are found by walking them in the real simulation,
 /// so a route never asks for a move that the game does not allow.
 #[derive(Clone, Debug, Default)]
@@ -10,7 +12,10 @@ pub struct Nav {
     points: Vec<Vec3>,
     links: Vec<Link>,
     /// `next[from][to]`: the neighbour to walk to first.
-    next: Vec<Vec<Option<usize>>>,
+    next: Routes,
+    /// The same for someone who can break through walls on the way.
+    next_breaking: Routes,
+    walls: u32,
     /// Points that can be walked to. One on a broken bridge hangs in the air.
     usable: Vec<bool>,
 }
@@ -71,12 +76,12 @@ const LINK_RANGE: f32 = 15.0;
 const LINK_MARGIN: f32 = 2.0;
 const ARRIVED: f32 = 1.2;
 
-fn arrived(pos: Vec3, point: Vec3) -> bool {
+pub(crate) fn arrived(pos: Vec3, point: Vec3) -> bool {
     pos.xz().distance(point.xz()) < ARRIVED && (pos.y - point.y).abs() < 1.0
 }
 
 /// Input that walks towards `goal` whatever direction the view faces.
-fn walk(p: &PlayerState, goal: Vec3, yaw: f32) -> PlayerCmd {
+pub(crate) fn walk(p: &PlayerState, goal: Vec3, yaw: f32) -> PlayerCmd {
     let to = (goal - p.pos).xz().normalize_or_zero();
     let (sin, cos) = yaw.sin_cos();
     // Jump when something is in the way or the goal is above.
@@ -132,13 +137,21 @@ impl Nav {
                 .collect();
             work.into_iter().flat_map(|w| w.join().expect("finding routes")).collect()
         });
-        let mut nav = Self { points, links, ..Default::default() };
+        let walls = |i: &usize| level.pieces[*i].kind == PieceKind::Wall;
+        let walls = (0..level.pieces.len()).filter(walls).fold(0, |bits, i| bits | 1 << i);
+        let mut nav = Self { points, links, walls, ..Default::default() };
         nav.refresh(0);
         nav
     }
 
     /// Finds the routes again after pieces of the level broke or came back.
     pub fn refresh(&mut self, broken: u32) {
+        (self.next, self.usable) = self.routes(broken);
+        (self.next_breaking, _) = self.routes(broken | self.walls);
+    }
+
+    /// The first step from everywhere to everywhere, and which points can be reached.
+    fn routes(&self, broken: u32) -> (Routes, Vec<bool>) {
         let n = self.points.len();
         let mut reverse = vec![Vec::new(); n];
         for link in self.links.iter().filter(|l| l.open(broken)) {
@@ -157,8 +170,7 @@ impl Nav {
                 }
             }
         }
-        self.next = next;
-        self.usable = reverse.iter().map(|from| !from.is_empty()).collect();
+        (next, reverse.iter().map(|from| !from.is_empty()).collect())
     }
 
     pub fn len(&self) -> usize {
@@ -173,7 +185,17 @@ impl Nav {
         *self.next.get(from)?.get(to)?
     }
 
-    fn nearest(&self, level: &Level, pos: Vec3) -> Option<usize> {
+    /// Like [`Nav::next`]; `breaking` allows routes through walls that can be broken.
+    pub fn next_for(&self, from: usize, to: usize, breaking: bool) -> Option<usize> {
+        let routes = if breaking { &self.next_breaking } else { &self.next };
+        *routes.get(from)?.get(to)?
+    }
+
+    pub(crate) fn point(&self, i: usize) -> Vec3 {
+        self.points[i]
+    }
+
+    pub(crate) fn nearest(&self, level: &Level, pos: Vec3) -> Option<usize> {
         let order = |seen_only: bool| {
             (0..self.points.len())
                 .filter(|&i| self.usable[i])
@@ -253,6 +275,10 @@ impl BotBrain {
             let distance = target.pos.distance(p.pos);
             cmd.weapon = choose_weapon(p, distance) as u8;
             cmd.right = (cmd.right + self.strafe * 0.8).clamp(-1.0, 1.0);
+            if target.body.stats().melee.is_some() && distance < 9.0 {
+                // Stay out of reach of claws.
+                cmd.forward = -1.0;
+            }
             let on_target = yaw_off.abs() < 0.12 && pitch_off.abs() < 0.12;
             // Firing a rocket at something this close would mostly hurt the bot itself.
             let safe = p.weapon != Weapon::Rocket || distance > SPLASH_RADIUS;
@@ -274,7 +300,7 @@ impl BotBrain {
         let visible = game
             .players()
             .iter()
-            .filter(|o| o.id != me && o.state.alive())
+            .filter(|o| game.hostile(me, o) && o.state.alive())
             .filter(|o| {
                 let to = (o.state.pos - p.eye()).normalize_or_zero();
                 // Bots see ahead of them, and notice anyone very close.

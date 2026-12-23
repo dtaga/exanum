@@ -5,7 +5,7 @@ use lightyear::prelude::*;
 use qf_sim::{PlayerCmd, PlayerState, Projectile, Weapon};
 use serde::{Deserialize, Serialize};
 
-/// A player's full simulated state.
+/// The full simulated state of a player or monster. Monsters have no [`PlayerInfo`].
 #[derive(Component, Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct NetPlayer(pub PlayerState);
 
@@ -31,6 +31,18 @@ pub struct MatchInfo {
     pub broken: u32,
     /// One bit per breakable piece: set when it is badly damaged or gone.
     pub cracked: u32,
+    /// Present when playing against the horde.
+    pub horde: Option<HordeInfo>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HordeInfo {
+    /// Zero before the first wave.
+    pub wave: u8,
+    /// Monsters of this wave still to be beaten. While it is zero,
+    /// [`MatchInfo::seconds_left`] counts down to the next wave.
+    pub monsters: u16,
+    pub won: bool,
 }
 
 /// One step of input. Mirrors [`PlayerCmd`], which cannot depend on the engine.

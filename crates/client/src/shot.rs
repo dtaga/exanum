@@ -16,7 +16,8 @@ use bevy::ui::UiGlobalTransform;
 use bevy::window::{PrimaryWindow, WindowEvent};
 use lightyear::prelude::Interpolated;
 use qf_net::{Arena, LocalCmd, MatchInfo, NetPlayer};
-use qf_sim::{FIRE, JUMP, PlayerCmd};
+use qf_sim::{Body, FIRE, JUMP, Mode, PlayerCmd, PlayerState};
+use std::f32::consts::PI;
 use std::path::PathBuf;
 
 pub fn plugin(app: &mut App) {
@@ -55,7 +56,9 @@ fn hold_view(
         View::Close => {
             let here = me.single().map_or(Vec3::ZERO, |m| m.0.pos);
             let near = |p: &&NetPlayer| p.0.pos.distance_squared(here);
-            let others = others.iter().filter(|p| p.0.alive());
+            // A monster if there is one.
+            let monsters = others.iter().any(|p| p.0.body.is_monster() && p.0.alive());
+            let others = others.iter().filter(|p| p.0.alive() && p.0.body.is_monster() == monsters);
             let Some(p) = others.min_by(|a, b| near(a).total_cmp(&near(b))) else { return };
             let front = Quat::from_rotation_y(p.0.yaw + 0.6) * Vec3::NEG_Z;
             (p.0.pos + front * 2.3 + Vec3::Y * 0.5, p.0.pos + Vec3::Y * 0.1)
@@ -93,8 +96,50 @@ enum Step {
     Damage(Option<(u32, u32)>),
     Leave,
     Rejoin,
+    Horde,
+    /// Stands one monster of each kind in the street.
+    Lineup,
+    /// Fills the street with as many monsters as four players ever face at once.
+    Crowd,
+    /// Takes the posed monsters away.
+    Dismiss,
     Quit,
 }
+
+#[derive(Component)]
+struct Posed;
+
+/// With `--horde-only` after the folder: just the horde.
+const HORDE_SCRIPT: &[(f32, Step)] = &[
+    (2.0, Step::Horde),
+    (4.0, Step::Lineup),
+    (4.1, Step::View(Some(View::At([0.3, 1.5, 29.3], [-0.2, 1.0, 24.5])))),
+    (5.0, Step::Shot),
+    (5.1, Step::View(Some(View::At([4.6, 1.6, 27.5], [0.0, 1.1, 24.5])))),
+    (5.6, Step::Shot),
+    (5.7, Step::Dismiss),
+    (5.71, Step::Crowd),
+    (5.72, Step::View(Some(View::At([0.3, 3.0, 31.0], [-0.2, 1.0, 22.0])))),
+    (8.7, Step::Shot),
+    (8.8, Step::Dismiss),
+    (8.81, Step::View(None)),
+    (13.0, Step::Shot),
+    (15.0, Step::Shot),
+    (16.0, Step::View(Some(View::Close))),
+    (16.5, Step::Shot),
+    (18.0, Step::Shot),
+    (18.1, Step::View(None)),
+    (21.0, Step::Shot),
+    (25.0, Step::Shot),
+    (30.0, Step::Shot),
+    (35.0, Step::Shot),
+    (40.0, Step::Shot),
+    (45.0, Step::Shot),
+    (50.0, Step::Shot),
+    (50.1, Step::View(Some(View::Close))),
+    (50.6, Step::Shot),
+    (51.0, Step::Quit),
+];
 
 const SCRIPT: &[(f32, Step)] = &[
     (3.0, Step::Shot),
@@ -183,7 +228,7 @@ const SCRIPT: &[(f32, Step)] = &[
 
 #[allow(clippy::too_many_arguments)]
 fn direct(
-    mut commands: Commands,
+    (mut commands, posed): (Commands, Query<Entity, With<Posed>>),
     folder: Res<Folder>,
     time: Res<Time<Real>>,
     diagnostics: Res<DiagnosticsStore>,
@@ -201,7 +246,8 @@ fn direct(
     mut shots: Local<usize>,
 ) {
     let (window, size) = *window;
-    let Some((at, step)) = SCRIPT.get(*next) else { return };
+    let script = if std::env::args().any(|a| a == "--horde-only") { HORDE_SCRIPT } else { SCRIPT };
+    let Some((at, step)) = script.get(*next) else { return };
     if time.elapsed_secs() < *at {
         return;
     }
@@ -241,13 +287,35 @@ fn direct(
         }
         Step::Damage(pieces) => *damage = Damage(pieces),
         Step::Leave => commands.queue(Leave(Some("The connection to the game was lost.".into()))),
-        Step::Rejoin => commands.queue(Start::Solo),
+        Step::Rejoin => commands.queue(Start::Solo(Mode::Deathmatch)),
+        Step::Lineup => {
+            for (i, body) in [Body::Ghoul, Body::Gunner, Body::Brute].into_iter().enumerate() {
+                let pos = Vec3::new(-2.4 + 2.1 * i as f32, body.stats().half.y, 24.5);
+                let state = PlayerState { yaw: PI, ..PlayerState::monster(body, pos) };
+                let raised = PlayerState { cooldown: 100, grounded: true, ..state.clone() };
+                let state = if i == 2 { raised } else { PlayerState { grounded: true, ..state } };
+                commands.spawn((NetPlayer(state), Interpolated, Posed));
+            }
+        }
+        Step::Crowd => {
+            for i in 0..16 {
+                let body = [Body::Ghoul, Body::Gunner, Body::Ghoul, Body::Brute][i % 4];
+                let (x, z) = (-4.5 + 3.0 * (i % 4) as f32, 26.0 - 2.5 * (i / 4) as f32);
+                let pos = Vec3::new(x, body.stats().half.y, z);
+                let state = PlayerState { yaw: PI, ..PlayerState::monster(body, pos) };
+                let state = PlayerState { grounded: true, ..state };
+                commands.spawn((NetPlayer(state), Interpolated, Posed));
+            }
+        }
+        Step::Dismiss => posed.iter().for_each(|e| commands.entity(e).despawn()),
+        Step::Horde => commands.queue(Start::Solo(Mode::Horde)),
         Step::Quit => {
             exit.write(AppExit::Success);
         }
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn act(
     time: Res<Time<Real>>,
     screen: Res<State<Screen>>,
@@ -256,16 +324,22 @@ fn act(
     mut cmd: ResMut<LocalCmd>,
     me: Query<&NetPlayer, Mine>,
     others: Query<&NetPlayer, With<Interpolated>>,
+    info: Query<&MatchInfo>,
 ) {
     if *screen.get() != Screen::Game {
         return;
     }
     look.mouse_held = true;
+    // With `--idle` it stands still, to see what dying looks like.
+    if std::env::args().any(|a| a == "--idle") {
+        return;
+    }
     let Ok(me) = me.single() else { return };
     let now = time.elapsed_secs();
     let eye = me.0.eye();
     let target = others
         .iter()
+        .filter(|o| info.iter().all(|i| i.horde.is_none()) || o.0.body.is_monster())
         .filter(|o| o.0.alive() && arena.line_of_sight(eye, o.0.eye()))
         .min_by(|a, b| a.0.pos.distance(eye).total_cmp(&b.0.pos.distance(eye)));
     // With nobody around, it shoots at what can be broken.

@@ -6,7 +6,7 @@ use bevy::input::mouse::{AccumulatedMouseMotion, AccumulatedMouseScroll};
 use bevy::prelude::*;
 use bevy::window::{CursorGrabMode, CursorOptions, PrimaryWindow};
 use lightyear::prelude::{Controlled, Predicted};
-use qf_net::{Arena, LocalCmd, NetPlayer, PreviousPos};
+use qf_net::{Arena, LocalCmd, MatchInfo, NetPlayer, PlayerInfo, PreviousPos};
 use qf_sim::{EYE, FIRE, JUMP, PlayerCmd, Weapon};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
@@ -20,7 +20,10 @@ pub fn plugin(app: &mut App) {
         .add_systems(FixedLast, |mut look: ResMut<Look>| look.tapped = 0)
         .add_systems(
             PostUpdate,
-            (follow.run_if(in_state(Screen::Game)), orbit.run_if(in_state(Screen::Menu)))
+            (
+                (follow, watch_friend).chain().run_if(in_state(Screen::Game)),
+                orbit.run_if(in_state(Screen::Menu)),
+            )
                 .in_set(CameraMoved)
                 .before(TransformSystems::Propagate),
         );
@@ -193,6 +196,33 @@ fn follow(
     let roll = if me.0.alive() { 0.0 } else { 0.5 };
     eyes.translation = pos;
     eyes.rotation = Quat::from_euler(EulerRot::YXZ, look.yaw, look.pitch, roll);
+}
+
+/// Against the horde the dead watch a friend until the wave is beaten.
+#[allow(clippy::too_many_arguments)]
+fn watch_friend(
+    time: Res<Time>,
+    look: Res<Look>,
+    arena: Res<Arena>,
+    info: Query<&MatchInfo>,
+    me: Query<&NetPlayer, Mine>,
+    friends: Query<(&NetPlayer, &PlayerInfo), Without<Controlled>>,
+    mut eyes: Query<&mut Transform, With<Eyes>>,
+    mut dead_for: Local<f32>,
+) {
+    let (Ok(me), Ok(mut eyes)) = (me.single(), eyes.single_mut()) else { return };
+    *dead_for = if me.0.alive() { 0.0 } else { *dead_for + time.delta_secs() };
+    if *dead_for < 2.0 || !info.iter().any(|i| i.playing && i.horde.is_some()) {
+        return;
+    }
+    let alive = friends.iter().filter(|(p, _)| p.0.alive() && !p.0.body.is_monster());
+    let Some((friend, _)) = alive.min_by_key(|(_, info)| info.id) else { return };
+    let turn = Quat::from_euler(EulerRot::YXZ, look.yaw, look.pitch, 0.0);
+    let head = friend.0.eye() + Vec3::Y * 0.3;
+    let back = turn * Vec3::Z;
+    let room = arena.raycast(head, back, 3.5).map_or(3.5, |d| (d - 0.2).max(0.0));
+    eyes.translation = head + back * room;
+    eyes.rotation = turn;
 }
 
 /// Slow flight around the cathedral behind the menu.

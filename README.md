@@ -9,7 +9,8 @@ set in the cathedral district of a rain-soaked gothic megacity.
 cargo run --release -p qf-client
 ```
 
-The first build takes a few minutes. Choose **Play solo with bots** to start at once.
+The first build takes a few minutes. Choose **Play with bots** for a
+deathmatch, or **Play with a bot** to face the horde.
 
 | Control | Action |
 |---|---|
@@ -31,11 +32,27 @@ gallery bridges, and the bright square-paned windows can be shot to pieces. Two 
 close shotgun blasts or a couple of rockets bring down a wall. The tunnels under the
 terraces hide armor and are sealed until somebody does. All of it returns with the next match.
 
+### Deathmatch
+
 First to 25 kills or ten minutes. Bots fill empty places.
+
+### Horde
+
+One to four players together against ten waves, which grow with the number of players.
+You cannot hurt each other. Whoever dies watches a friend and returns when the wave is
+beaten. If everyone is down, the run starts again from the first wave.
+
+| Enemy | |
+|---|---|
+| Cyber-ghoul (green) | Runs at you and claws. Step back when it raises its arms |
+| Cultist gunner (red halo) | Keeps its distance and fires bursts of nails |
+| Brute (furnace) | Slow and armored; its slam throws you, and walls do not stop it |
+
+Between waves you have twelve seconds, full health and fresh pickups.
 
 ## Play with others
 
-Choose **Host a game** and hold Tab to see the address to share. On the same network that
+Choose **Host** under either kind of match and hold Tab to see the address to share. On the same network that
 is all. Over the internet, forward UDP port 27960 on your router to the host.
 
 A dedicated server, with an optional port and number of players including bots:
@@ -43,6 +60,8 @@ A dedicated server, with an optional port and number of players including bots:
 ```bash
 cargo run --release -p qf-server -- 27960 8
 ```
+
+With `horde` at the end, as in `-- 27960 2 horde`, it serves the horde for up to four.
 
 There are no accounts or passwords: anyone who can reach the address can join.
 
@@ -74,7 +93,8 @@ you where you are.
 cargo test --workspace
 ```
 
-`qf-client --shot <folder>` plays by itself for half a minute and saves screenshots.
+`qf-client --shot <folder>` plays by itself for half a minute and saves screenshots;
+add `--horde-only` for the horde, and `--idle` to stand still and die.
 
 Breakable pieces are listed in `Level::cathedral` (`crates/sim/src/level.rs`), at most 32.
 Bots learn the routes through them by themselves, from the waypoints on either side.

@@ -10,7 +10,10 @@ use lightyear::prelude::input::native::ActionState;
 use lightyear::prelude::server::*;
 use lightyear::prelude::*;
 use qf_net::*;
-use qf_sim::{BotBrain, GameEvent, Level, MAX_REWIND, Match, Phase, PickupKind, PlayerId, TICK_HZ};
+use qf_sim::{
+    BotBrain, GameEvent, HORDE_PLAYERS, Level, MAX_REWIND, Match, Mode, Phase, PickupKind,
+    PlayerId, TICK_HZ,
+};
 use std::collections::HashMap;
 use std::net::{Ipv4Addr, SocketAddr, UdpSocket};
 use std::sync::Arc;
@@ -27,18 +30,35 @@ pub struct ServerConfig {
     pub addr: SocketAddr,
     /// Bots join until this many players are in the match.
     pub fill_to: usize,
+    pub mode: Mode,
 }
 
 impl ServerConfig {
     /// Reachable by other computers.
     pub fn public(port: u16, fill_to: usize) -> Self {
-        Self { addr: (Ipv4Addr::UNSPECIFIED, port).into(), fill_to: fill_to.min(MAX_PLAYERS) }
+        Self {
+            addr: (Ipv4Addr::UNSPECIFIED, port).into(),
+            fill_to: fill_to.min(MAX_PLAYERS),
+            mode: Mode::Deathmatch,
+        }
+    }
+
+    /// The same server with a run against the horde instead of a deathmatch.
+    pub fn horde(self) -> Self {
+        Self { fill_to: self.fill_to.min(HORDE_PLAYERS), mode: Mode::Horde, ..self }
+    }
+
+    fn max_players(&self) -> usize {
+        match self.mode {
+            Mode::Deathmatch => MAX_PLAYERS,
+            Mode::Horde => HORDE_PLAYERS,
+        }
     }
 
     /// Only for this computer, on any free port.
     pub fn solo(fill_to: usize) -> std::io::Result<Self> {
         let addr = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?.local_addr()?;
-        Ok(Self { addr, fill_to: fill_to.min(MAX_PLAYERS) })
+        Ok(Self { addr, fill_to: fill_to.min(MAX_PLAYERS), mode: Mode::Deathmatch })
     }
 }
 
@@ -73,15 +93,15 @@ pub fn build_server(config: ServerConfig) -> App {
     app.add_plugins(ServerPlugins { tick_duration: TICK });
     app.add_plugins(ProtocolPlugin);
     app.insert_resource(ReplicationMetadata::new(SEND_INTERVAL));
-    app.insert_resource(config);
     app.insert_resource(Game {
-        rules: Match::new(Level::cathedral()),
+        rules: Match::with_mode(Level::cathedral(), config.mode),
         bots: HashMap::new(),
         next_bot: 1,
     });
+    app.insert_resource(config);
     app.add_systems(Startup, start);
     app.add_systems(Update, receive_names);
-    app.add_systems(FixedUpdate, (fill_with_bots, run_match).chain());
+    app.add_systems(FixedUpdate, (fill_with_bots, run_match, show_monsters).chain());
     app.add_observer(prepare_link);
     app.add_observer(join);
     app.add_observer(leave);
@@ -133,7 +153,7 @@ fn start(mut commands: Commands, config: Res<ServerConfig>) {
         .spawn((
             Name::from("Server"),
             NetcodeServer::new(NetcodeConfig {
-                max_clients: MAX_PLAYERS,
+                max_clients: config.max_players(),
                 protocol_id: PROTOCOL_ID,
                 private_key: OPEN_KEY,
                 // Players may reach us through an address we do not know we have.
@@ -224,7 +244,7 @@ fn fill_with_bots(
     mut commands: Commands,
 ) {
     let game = &mut *game;
-    while game.rules.players().len() < config.fill_to {
+    while game.rules.people().count() < config.fill_to {
         let id = game.next_bot;
         game.next_bot += 1;
         let taken = |name: &&&str| game.rules.players().iter().any(|p| p.name == ***name);
@@ -240,10 +260,10 @@ fn fill_with_bots(
             InterpolationTarget::to_clients(NetworkTarget::All),
         ));
     }
-    while game.rules.players().len() > config.fill_to {
+    while game.rules.people().count() > config.fill_to {
         // The bot with the lowest score makes room.
         let Some(id) =
-            game.rules.players().iter().filter(|p| p.is_bot).min_by_key(|p| p.kills).map(|p| p.id)
+            game.rules.people().filter(|p| p.is_bot).min_by_key(|p| p.kills).map(|p| p.id)
         else {
             break;
         };
@@ -270,7 +290,7 @@ fn info_of(p: &qf_sim::Player) -> PlayerInfo {
 type PlayerItem<'a> = (
     &'a PlayerOf,
     &'a mut NetPlayer,
-    &'a mut PlayerInfo,
+    Option<&'a mut PlayerInfo>,
     Option<(&'a ActionState<Input>, &'a OwnedBy)>,
 );
 
@@ -300,13 +320,22 @@ fn run_match(
 
     let events = game.rules.step();
 
-    for (player, mut state, mut info, _) in &mut players {
+    for (player, mut state, info, _) in &mut players {
         let Some(p) = game.rules.player(player.0) else { continue };
         state.set_if_neq(NetPlayer(p.state.clone()));
-        info.set_if_neq(info_of(p));
+        if let Some(mut info) = info {
+            info.set_if_neq(info_of(p));
+        }
     }
+    let horde = game.rules.horde().map(|h| HordeInfo {
+        wave: h.wave() as u8,
+        monsters: game.rules.monsters_left() as u16,
+        won: h.won(),
+    });
     let (playing, ticks_left) = match game.rules.phase() {
-        Phase::Playing { ticks_left } => (true, ticks_left),
+        Phase::Playing { ticks_left } => {
+            (true, game.rules.horde().map_or(ticks_left, |h| h.rest()))
+        }
         Phase::Ended { ticks_left } => (false, ticks_left),
     };
     let pickups = (0..game.rules.level.pickups.len())
@@ -315,13 +344,33 @@ fn run_match(
     let (broken, cracked) = (game.rules.level.broken, game.rules.cracked());
     let seconds_left = ticks_left.div_ceil(TICK_HZ) as u16;
     for mut info in &mut match_info {
-        info.set_if_neq(MatchInfo { playing, seconds_left, pickups, broken, cracked });
+        info.set_if_neq(MatchInfo { playing, seconds_left, pickups, broken, cracked, horde });
     }
     for event in &events {
         for (plays, mut sender) in &mut senders {
             if let Some(notice) = notice_for(plays.0, event, &game.rules) {
                 sender.send::<Events>(notice);
             }
+        }
+    }
+}
+
+/// Gives every monster an entity, and removes those of monsters that are gone.
+fn show_monsters(game: Res<Game>, shown: Query<(Entity, &PlayerOf)>, mut commands: Commands) {
+    let known: HashMap<PlayerId, Entity> = shown.iter().map(|(e, p)| (p.0, e)).collect();
+    for monster in game.rules.players().iter().filter(|p| p.is_monster()) {
+        if !known.contains_key(&monster.id) {
+            commands.spawn((
+                PlayerOf(monster.id),
+                NetPlayer(monster.state.clone()),
+                Replicate::to_clients(NetworkTarget::All),
+                InterpolationTarget::to_clients(NetworkTarget::All),
+            ));
+        }
+    }
+    for (id, entity) in known {
+        if game.rules.player(id).is_none() {
+            commands.entity(entity).try_despawn();
         }
     }
 }
@@ -337,6 +386,10 @@ fn notice_for(me: PlayerId, event: &GameEvent, rules: &Match) -> Option<Notice> 
         }
         GameEvent::Damage { attacker: Some(a), amount, .. } if a == me => {
             Some(Notice::Hit { amount: amount as u16 })
+        }
+        // Monsters fall all the time; only their kills are news.
+        GameEvent::Kill { victim, .. } if rules.player(victim).is_some_and(|p| p.is_monster()) => {
+            None
         }
         GameEvent::Kill { killer, victim, weapon } => Some(Notice::Kill {
             killer: killer.filter(|k| *k != victim).map(name),

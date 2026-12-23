@@ -9,6 +9,7 @@ use bevy::ui_widgets::{Activate, Button, TextInput, observe};
 use lightyear::prelude::client::{Connected, Disconnected};
 use qf_net::{DEFAULT_PORT, MAX_PLAYERS, connect, leave};
 use qf_server::{ServerConfig, ServerThread};
+use qf_sim::{HORDE_PLAYERS, Mode};
 use std::hash::{BuildHasher, RandomState};
 use std::net::{SocketAddr, ToSocketAddrs, UdpSocket};
 
@@ -16,6 +17,8 @@ pub const AMBER: Color = Color::srgb(1.0, 0.62, 0.2);
 pub const PALE: Color = Color::srgb(0.88, 0.9, 0.92);
 pub const DIM: Color = Color::srgb(0.55, 0.6, 0.64);
 const PLAYERS: usize = 6;
+/// Against the horde a bot helps until a second person joins.
+const TEAM: usize = 2;
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Session>()
@@ -48,8 +51,8 @@ struct Message(String);
 
 #[derive(Clone, Debug)]
 pub enum Start {
-    Solo,
-    Host,
+    Solo(Mode),
+    Host(Mode),
     Join(String),
 }
 
@@ -73,12 +76,13 @@ impl Command for Start {
 fn begin(start: Start, name: String, world: &mut World) -> Result<Session, String> {
     let mut session = Session::default();
     let addr = match start {
-        Start::Solo => {
+        Start::Solo(mode) => {
             let config = ServerConfig::solo(PLAYERS).map_err(|e| e.to_string())?;
-            host(config, &mut session)?
+            host(with_mode(config, mode), &mut session)?
         }
-        Start::Host => {
-            let addr = host(ServerConfig::public(DEFAULT_PORT, PLAYERS), &mut session)?;
+        Start::Host(mode) => {
+            let config = ServerConfig::public(DEFAULT_PORT, PLAYERS);
+            let addr = host(with_mode(config, mode), &mut session)?;
             session.invite = local_address().map(|ip| format!("{ip}:{DEFAULT_PORT}"));
             addr
         }
@@ -88,6 +92,13 @@ fn begin(start: Start, name: String, world: &mut World) -> Result<Session, Strin
     let connection = connect(world, addr, id, name, None).map_err(|e| e.to_string())?;
     session.connection = Some(connection);
     Ok(session)
+}
+
+fn with_mode(config: ServerConfig, mode: Mode) -> ServerConfig {
+    match mode {
+        Mode::Deathmatch => config,
+        Mode::Horde => ServerConfig { fill_to: TEAM, ..config }.horde(),
+    }
 }
 
 fn host(config: ServerConfig, session: &mut Session) -> Result<SocketAddr, String> {
@@ -162,7 +173,8 @@ fn start_from_arguments(mut commands: Commands) {
     let args: Vec<String> = std::env::args().skip(1).collect();
     for (i, arg) in args.iter().enumerate() {
         match arg.as_str() {
-            "--solo" => commands.queue(Start::Solo),
+            "--solo" => commands.queue(Start::Solo(Mode::Deathmatch)),
+            "--horde" => commands.queue(Start::Solo(Mode::Horde)),
             "--join" => {
                 commands.queue(Start::Join(args.get(i + 1).cloned().unwrap_or_default()));
             }
@@ -242,15 +254,31 @@ fn show_menu(mut commands: Commands) {
         menu.spawn(text("Your name", 15.0, DIM));
         menu.spawn((NameField, input("Player")));
         menu.spawn((
-            SoloButton,
-            button("Play solo with bots"),
-            observe(|_: On<Activate>, mut c: Commands| c.queue(Start::Solo)),
+            text("Deathmatch: everyone for themselves", 15.0, DIM),
+            Node { margin: px(8).top(), ..default() },
         ));
         menu.spawn((
-            button("Host a game"),
-            observe(|_: On<Activate>, mut c: Commands| c.queue(Start::Host)),
+            SoloButton,
+            button("Play with bots"),
+            observe(|_: On<Activate>, mut c: Commands| c.queue(Start::Solo(Mode::Deathmatch))),
         ));
-        menu.spawn(text(format!("Address to join (up to {MAX_PLAYERS} players)"), 15.0, DIM));
+        menu.spawn((
+            button(&format!("Host for up to {MAX_PLAYERS}")),
+            observe(|_: On<Activate>, mut c: Commands| c.queue(Start::Host(Mode::Deathmatch))),
+        ));
+        menu.spawn((
+            text("Horde: together against ten waves", 15.0, DIM),
+            Node { margin: px(8).top(), ..default() },
+        ));
+        menu.spawn((
+            button("Play with a bot"),
+            observe(|_: On<Activate>, mut c: Commands| c.queue(Start::Solo(Mode::Horde))),
+        ));
+        menu.spawn((
+            button(&format!("Host for up to {HORDE_PLAYERS}")),
+            observe(|_: On<Activate>, mut c: Commands| c.queue(Start::Host(Mode::Horde))),
+        ));
+        menu.spawn((text("Address to join", 15.0, DIM), Node { margin: px(8).top(), ..default() }));
         menu.spawn((AddressField, input("127.0.0.1")));
         menu.spawn((
             button("Join"),

@@ -53,13 +53,17 @@ fn dress_players(
     mut commands: Commands,
     art: Res<Art>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    info: Query<&MatchInfo>,
     players: Query<
         (Entity, &PlayerInfo),
         (With<Interpolated>, Without<Controlled>, Without<Dressed>),
     >,
 ) {
+    let Some(horde) = info.iter().next().map(|i| i.horde.is_some()) else { return };
     for (entity, info) in &players {
         let hue = (info.id.wrapping_mul(0x9E37_79B9) >> 7) % 360;
+        // Friends are blue or violet, because the horde is green and red.
+        let hue = if horde { 185 + hue % 95 } else { hue };
         let bright = Color::hsl(hue as f32, 0.95, 0.55).to_linear();
         let accent = materials.add(StandardMaterial {
             base_color: Color::BLACK,

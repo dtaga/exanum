@@ -20,7 +20,15 @@ pub fn plugin(app: &mut App) {
             (show, fall).chain().run_if(resource_exists::<Rubble>),
         ),
     )
-    .add_systems(OnExit(Screen::Game), clear);
+    .add_systems(OnExit(Screen::Game), clear)
+    .add_observer(scatter);
+}
+
+/// Something of iron falls to pieces here.
+#[derive(Event)]
+pub struct Scatter {
+    pub pos: Vec3,
+    pub count: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -384,6 +392,33 @@ fn show(
                 ));
             }
         }
+    }
+}
+
+fn scatter(
+    on: On<Scatter>,
+    mut commands: Commands,
+    rubble: Option<Res<Rubble>>,
+    art: Option<Res<Art>>,
+) {
+    let (Some(rubble), Some(art)) = (rubble, art) else { return };
+    let mut rng = Rng::new((on.pos.x * 977.0 + on.pos.z * 131.0).to_bits() as u64);
+    for i in 0..on.count {
+        let size = rng.range(0.25, 0.6);
+        commands.spawn((
+            Debris {
+                vel: wobble(&mut rng, 5.0) + Vec3::Y * 4.0,
+                spin: wobble(&mut rng, 12.0),
+                age: 0.0,
+                life: rng.range(2.5, 5.0),
+                size,
+            },
+            Mesh3d(rubble.0[1 + i % 2].clone()),
+            MeshMaterial3d(art.material(if i % 3 == 0 { "leather" } else { "iron" })),
+            NotShadowCaster,
+            Transform::from_translation(on.pos + wobble(&mut rng, 0.3))
+                .with_scale(Vec3::splat(size)),
+        ));
     }
 }
 

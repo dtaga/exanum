@@ -175,4 +175,16 @@ save("crumble", echo(collapse, 1.3, 0.5), 0.9)
 snap = noise(1.4, 200, 3500) * decay(1.4, 26) * 1.3 + sweep(1.4, 210, 60, 9) * decay(1.4, 9)
 save("splinter", echo(snap + pieces(1.4, 26, lambda: clack(350, 2600)), 1.0, 0.4), 0.85)
 
+# The horde.
+shriek = np.sign(sweep(0.7, 880, 1500, 5)) * 0.25 + sweep(0.7, 1330, 620, 3) * 0.5 + noise(0.7, 1200, 5200) * 0.7
+save("screech", echo(band(shriek, 500, 5200) * decay(0.7, 6, 0.04), 1.0, 0.45), 0.6)
+swish = noise(0.35, 700, 5200) * np.exp(-((t(0.35) - 0.17) / 0.06) ** 2)
+save("swipe", swish + np.concatenate([np.zeros(len(swish) // 2), (np.sin(2 * np.pi * 3100 * t(0.35)) * decay(0.35, 30) * 0.25)])[: len(swish)], 0.45)
+rumble = np.sign(sweep(1.4, 74, 41, 2)) * 0.6 + noise(1.4, 60, 420)
+save("roar", echo(band(rumble, 45, 900) * decay(1.4, 2.6, 0.12), 1.4, 0.5), 0.85)
+crunch = noise(0.7, 200, 4200) * decay(0.7, 16) + pieces(0.7, 14, lambda: clack(700, 5200)) + sweep(0.7, 160, 45, 9) * decay(0.7, 12) * 0.8
+save("wreckage", echo(crunch, 0.8, 0.35), 0.7)
+blast = sum(np.sign(np.sin(2 * np.pi * f * t(3.0) + 0.3 * np.sin(2 * np.pi * 5 * t(3.0)))) * a for f, a in [(58.3, 1), (87.3, 0.7), (116.5, 0.4), (123.5, 0.3)])
+save("horn", echo(band(blast, 40, 1100) * decay(3.0, 1.1, 0.25), 2.0, 0.5), 0.7)
+
 print("sounds done", len(os.listdir(OUT)))

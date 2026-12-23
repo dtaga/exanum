@@ -79,7 +79,7 @@ fn projectiles_hit_targets() {
     for weapon in [Weapon::Nailgun, Weapon::Rocket] {
         let (mut p, cmd) = armed(weapon);
         let level = level(None);
-        let target = Target { id: 9, pos: vec3(0.0, HALF.y, -10.0) };
+        let target = Target { id: 9, pos: vec3(0.0, HALF.y, -10.0), half: HALF };
         let hit = (0..64)
             .find_map(|_| step_player(&mut p, &cmd, &level, &[target]).impacts.pop())
             .expect("missed");
@@ -97,8 +97,8 @@ fn splash_falls_off_and_is_blocked_by_walls() {
     let wall = Solid::new(vec3(-5.0, 0.0, -2.0), vec3(5.0, 5.0, -1.5), Surface::Wall);
     let level = level(Some(wall));
     let player = vec3(0.0, HALF.y, 0.0);
-    assert_eq!(splash_at(&level, vec3(0.0, 1.0, -2.5), player), 0.0);
-    assert!(splash_at(&level, vec3(0.0, 1.0, -1.4), player) > 0.5);
+    assert_eq!(splash_at(&level, vec3(0.0, 1.0, -2.5), player, HALF), 0.0);
+    assert!(splash_at(&level, vec3(0.0, 1.0, -1.4), player, HALF) > 0.5);
 }
 
 #[test]

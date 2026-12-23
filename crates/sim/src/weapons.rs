@@ -1,4 +1,4 @@
-use crate::{DT, HALF, Level, PlayerState, Rng, level::segment_box, ticks};
+use crate::{DT, Level, PlayerState, Rng, level::segment_box, ticks};
 use glam::{Quat, Vec3};
 use serde::{Deserialize, Serialize};
 
@@ -89,6 +89,8 @@ pub struct Projectile {
 pub struct Target {
     pub id: u64,
     pub pos: Vec3,
+    /// Half the size of its collision box.
+    pub half: Vec3,
 }
 
 /// The end of a projectile's flight.
@@ -114,8 +116,8 @@ pub fn pellet_dirs(player: &PlayerState) -> impl Iterator<Item = Vec3> + use<> {
 }
 
 /// Distance along `dir` at which a ray hits a player standing at `pos`.
-pub fn ray_player(from: Vec3, dir: Vec3, max: f32, pos: Vec3) -> Option<f32> {
-    segment_box(from, dir * max, pos - HALF, pos + HALF).map(|(t, _)| t * max)
+pub fn ray_player(from: Vec3, dir: Vec3, max: f32, pos: Vec3, half: Vec3) -> Option<f32> {
+    segment_box(from, dir * max, pos - half, pos + half).map(|(t, _)| t * max)
 }
 
 /// Strength of an explosion from 1 to 0, by distance to the edge of a player.
@@ -124,8 +126,8 @@ pub fn splash(distance: f32) -> f32 {
 }
 
 /// Strength of an explosion on a player standing at `player`; walls block it.
-pub fn splash_at(level: &Level, explosion: Vec3, player: Vec3) -> f32 {
-    let nearest = explosion.clamp(player - HALF, player + HALF);
+pub fn splash_at(level: &Level, explosion: Vec3, player: Vec3, half: Vec3) -> f32 {
+    let nearest = explosion.clamp(player - half, player + half);
     let strength = splash(explosion.distance(nearest));
     let visible =
         || level.line_of_sight(explosion, player) || level.line_of_sight(explosion, nearest);
@@ -148,10 +150,10 @@ pub fn step_projectiles(
         let delta = shot.vel * DT;
         let wall = level.sweep(shot.pos, delta, Vec3::ZERO);
         let reach = wall.map_or(1.0, |hit| hit.t);
-        let half = HALF + Vec3::splat(PROJECTILE_RADIUS);
         let struck = targets
             .iter()
             .filter_map(|target| {
+                let half = target.half + Vec3::splat(PROJECTILE_RADIUS);
                 let (min, max) = (target.pos - half, target.pos + half);
                 // A projectile that starts inside a player hits at once.
                 let inside = min.cmplt(shot.pos).all() && max.cmpgt(shot.pos).all();

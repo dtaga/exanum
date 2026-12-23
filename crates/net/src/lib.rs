@@ -9,7 +9,7 @@ pub use protocol::*;
 use std::time::Duration;
 
 /// Bumped whenever the protocol or the rules change, so mismatched versions cannot join.
-pub const PROTOCOL_ID: u64 = 0x5146_0001;
+pub const PROTOCOL_ID: u64 = 0x5146_0002;
 /// Joining is open to anyone who knows the address, so this key is not a secret.
 /// It only satisfies the connection handshake.
 pub const OPEN_KEY: [u8; 32] = [0; 32];

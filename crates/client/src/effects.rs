@@ -225,6 +225,9 @@ fn show_firing(
             continue;
         }
         shown.0 = p.shot_count;
+        if p.body.stats().melee.is_some() {
+            continue;
+        }
         let aim = p.aim();
         let side = aim.cross(Vec3::Y).normalize_or_zero();
         let muzzle = p.eye() + aim * 0.75 + side * 0.17 - Vec3::Y * 0.14;

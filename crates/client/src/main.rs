@@ -1,6 +1,7 @@
 //! The game client.
 //!
-//! `qf-client` opens the menu. `--solo` and `--join <address>` skip it.
+//! `qf-client` opens the menu. `--solo`, `--horde` and
+//! `--join <address>` skip it.
 //! `--shot <folder>` plays by itself for a moment and saves screenshots.
 
 mod art;
@@ -10,6 +11,7 @@ mod city;
 mod effects;
 mod hud;
 mod menu;
+mod monsters;
 mod play;
 mod players;
 mod shot;
@@ -51,6 +53,7 @@ fn main() {
             audio::plugin,
             play::plugin,
             players::plugin,
+            monsters::plugin,
             effects::plugin,
             hud::plugin,
             menu::plugin,

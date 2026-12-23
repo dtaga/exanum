@@ -1,16 +1,16 @@
 use crate::{
-    DT, Impact, Level, Projectile, Target, Weapon, splash_at, splash_push, step_projectiles, ticks,
+    Body, DT, Impact, Level, Projectile, Target, Weapon, splash_at, splash_push, step_projectiles,
+    ticks,
 };
 use glam::{Quat, Vec2, Vec3, Vec3Swizzles, vec2, vec3};
 use serde::{Deserialize, Serialize};
 use std::f32::consts::{FRAC_PI_2, PI, TAU};
 
-/// Half the size of a player's collision box.
+/// Half the size of a person's collision box. See [`Body`] for the others.
 pub const HALF: Vec3 = vec3(0.4, 0.9, 0.4);
-/// Eye position above the centre of the box.
+/// Eye position of a person above the centre of the box.
 pub const EYE: Vec3 = vec3(0.0, 0.7, 0.0);
 
-pub const RUN_SPEED: f32 = 10.0;
 const GROUND_ACCEL: f32 = 10.0;
 const FRICTION: f32 = 6.0;
 const STOP_SPEED: f32 = 3.0;
@@ -64,6 +64,7 @@ impl PlayerCmd {
 /// Everything needed to simulate and predict one player.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct PlayerState {
+    pub body: Body,
     /// Centre of the collision box.
     pub pos: Vec3,
     pub vel: Vec3,
@@ -89,6 +90,8 @@ pub struct PlayerState {
 pub struct StepOutput {
     pub fired: Option<Weapon>,
     pub impacts: Vec<Impact>,
+    /// A blow lands in this step.
+    pub strike: bool,
 }
 
 impl PlayerState {
@@ -102,6 +105,28 @@ impl PlayerState {
         }
     }
 
+    pub fn monster(body: Body, pos: Vec3) -> Self {
+        let stats = body.stats();
+        Self {
+            body,
+            health: stats.health,
+            armor: stats.armor,
+            ammo: [0, 200, 0],
+            weapon: Weapon::Nailgun,
+            ..Self::spawn(pos, 0.0)
+        }
+    }
+
+    /// Half the size of the collision box.
+    pub fn half(&self) -> Vec3 {
+        self.body.stats().half
+    }
+
+    /// Whether a blow has begun that has not landed yet.
+    pub fn winding_up(&self) -> bool {
+        self.body.stats().melee.is_some_and(|m| self.cooldown > m.interval - m.windup)
+    }
+
     pub fn alive(&self) -> bool {
         self.health > 0
     }
@@ -112,7 +137,7 @@ impl PlayerState {
     }
 
     pub fn eye(&self) -> Vec3 {
-        self.pos + EYE
+        self.pos + Vec3::Y * self.body.stats().eye
     }
 
     pub fn aim(&self) -> Vec3 {
@@ -135,12 +160,22 @@ pub fn step_player(
         let cmd = cmd.sanitized();
         (p.yaw, p.pitch) = (cmd.yaw, cmd.pitch);
         step_movement(p, &cmd, level);
-        out.fired = step_weapon(p, &cmd);
+        match p.body.stats().melee {
+            Some(melee) => {
+                p.cooldown = p.cooldown.saturating_sub(1);
+                out.strike = p.cooldown == melee.interval - melee.windup;
+                if p.cooldown == 0 && cmd.buttons & FIRE != 0 {
+                    p.cooldown = melee.interval;
+                    p.shot_count = p.shot_count.wrapping_add(1);
+                }
+            }
+            None => out.fired = step_weapon(p, &cmd),
+        }
     }
     out.impacts = step_projectiles(&mut p.shots, level, targets);
     if p.alive() {
         for impact in out.impacts.iter().filter(|i| i.weapon == Weapon::Rocket) {
-            let strength = splash_at(level, impact.pos, p.pos);
+            let strength = splash_at(level, impact.pos, p.pos, p.half());
             if strength > 0.0 {
                 p.vel += splash_push(strength, impact.pos, p.pos);
                 p.grounded = false;
@@ -183,7 +218,8 @@ fn step_weapon(p: &mut PlayerState, cmd: &PlayerCmd) -> Option<Weapon> {
 fn step_movement(p: &mut PlayerState, cmd: &PlayerCmd, level: &Level) {
     let input = vec2(cmd.right, -cmd.forward);
     let input = input / input.length().max(1.0);
-    let wish = (Quat::from_rotation_y(p.yaw) * vec3(input.x, 0.0, input.y)).xz() * RUN_SPEED;
+    let wish =
+        (Quat::from_rotation_y(p.yaw) * vec3(input.x, 0.0, input.y)).xz() * p.body.stats().speed;
 
     if p.grounded && cmd.buttons & JUMP != 0 {
         // Jumping before friction applies is what lets a chain of hops keep its speed.
@@ -219,7 +255,7 @@ fn step_movement(p: &mut PlayerState, cmd: &PlayerCmd, level: &Level) {
     if let Some(normal) = blocked
         && !was_grounded
         && p.vault_ticks == 0
-        && wish.dot(normal.xz()) < -0.3 * RUN_SPEED
+        && wish.dot(normal.xz()) < -0.3 * p.body.stats().speed
         && let Some(height) = ledge_height(p, normal, level)
     {
         p.vel.y = p.vel.y.max((2.0 * GRAVITY * height).sqrt() + 0.6);
@@ -248,17 +284,17 @@ fn accelerate(p: &mut PlayerState, wish: Vec2, cap: f32) {
 }
 
 /// Moves as far as possible and returns the contact, staying `SKIN` away from solids.
-fn advance(pos: &mut Vec3, delta: Vec3, level: &Level) -> Option<crate::Hit> {
-    let Some(hit) = level.sweep(*pos, delta, HALF) else {
+fn advance(pos: &mut Vec3, delta: Vec3, half: Vec3, level: &Level) -> Option<crate::Hit> {
+    let Some(hit) = level.sweep(*pos, delta, half) else {
         // Rounding could still end a grazing move exactly on a face.
         let next = *pos + delta;
-        if !level.overlaps(next, HALF) {
+        if !level.overlaps(next, half) {
             *pos = next;
         }
         return None;
     };
     let next = *pos + delta * hit.t + hit.normal * SKIN;
-    if !level.overlaps(next, HALF) {
+    if !level.overlaps(next, half) {
         *pos = next;
     }
     Some(hit)
@@ -266,10 +302,10 @@ fn advance(pos: &mut Vec3, delta: Vec3, level: &Level) -> Option<crate::Hit> {
 
 /// Slides along whatever is in the way. Returns the normal of a wall, if one was hit.
 fn slide(p: &mut PlayerState, level: &Level) -> Option<Vec3> {
-    let mut delta = p.vel * DT;
+    let (mut delta, half) = (p.vel * DT, p.half());
     let mut wall = None;
     for _ in 0..3 {
-        let Some(hit) = advance(&mut p.pos, delta, level) else { break };
+        let Some(hit) = advance(&mut p.pos, delta, half, level) else { break };
         let axis = hit.normal.abs().max_position();
         delta *= 1.0 - hit.t;
         delta[axis] = 0.0;
@@ -283,16 +319,16 @@ fn slide(p: &mut PlayerState, level: &Level) -> Option<Vec3> {
 
 /// Ground movement that climbs low steps without slowing down.
 fn move_with_steps(p: &mut PlayerState, level: &Level) -> Option<Vec3> {
-    let start = p.clone_motion();
+    let (start, half) = (p.clone_motion(), p.half());
     let wall = slide(p, level)?;
     let flat = (p.pos, p.vel);
 
     (p.pos, p.vel) = start;
-    advance(&mut p.pos, vec3(0.0, STEP_HEIGHT, 0.0), level);
+    advance(&mut p.pos, vec3(0.0, STEP_HEIGHT, 0.0), half, level);
     let lift = p.pos.y - start.0.y;
     p.vel.y = 0.0;
     let upper_wall = slide(p, level);
-    let landed = advance(&mut p.pos, vec3(0.0, -lift - SKIN, 0.0), level);
+    let landed = advance(&mut p.pos, vec3(0.0, -lift - SKIN, 0.0), half, level);
 
     let travelled = |to: Vec3| (to - start.0).xz().length_squared();
     if landed.is_some() && travelled(p.pos) > travelled(flat.0) + 1e-6 {
@@ -313,15 +349,15 @@ impl PlayerState {
 fn ledge_height(p: &PlayerState, normal: Vec3, level: &Level) -> Option<f32> {
     let rise = VAULT_HEIGHT + SKIN;
     let mut probe = p.pos;
-    if advance(&mut probe, vec3(0.0, rise, 0.0), level).is_some() {
+    if advance(&mut probe, vec3(0.0, rise, 0.0), p.half(), level).is_some() {
         return None;
     }
     let over = -normal * 0.3;
-    if level.sweep(probe, over, HALF).is_some() {
+    if level.sweep(probe, over, p.half()).is_some() {
         return None;
     }
     probe += over;
-    let hit = level.sweep(probe, vec3(0.0, -rise, 0.0), HALF)?;
+    let hit = level.sweep(probe, vec3(0.0, -rise, 0.0), p.half())?;
     Some(rise * (1.0 - hit.t)).filter(|h| *h > 0.0)
 }
 
@@ -332,7 +368,7 @@ fn settle(p: &mut PlayerState, level: &Level, was_grounded: bool) {
         return;
     }
     let reach = if was_grounded { STEP_HEIGHT } else { 4.0 * SKIN };
-    if let Some(hit) = level.sweep(p.pos, vec3(0.0, -reach, 0.0), HALF)
+    if let Some(hit) = level.sweep(p.pos, vec3(0.0, -reach, 0.0), p.half())
         && hit.normal.y > 0.0
     {
         p.pos.y += SKIN - reach * hit.t;

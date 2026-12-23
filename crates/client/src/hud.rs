@@ -8,7 +8,7 @@ use crate::play::{Look, Mine};
 use bevy::prelude::*;
 use lightyear::prelude::MessageReceiver;
 use qf_net::{MatchInfo, NetPlayer, Notice, PlayerInfo};
-use qf_sim::KILL_LIMIT;
+use qf_sim::{KILL_LIMIT, WAVES};
 
 pub fn plugin(app: &mut App) {
     app.init_resource::<Feedback>().add_systems(OnEnter(Screen::Game), build).add_systems(
@@ -93,7 +93,8 @@ fn build(mut commands: Commands, mut feedback: ResMut<Feedback>) {
         hud.spawn(low).with_child((Line::Pickup, text("", 20.0, AMBER)));
         let mut high = full.clone();
         high.align_items = AlignItems::FlexStart;
-        high.padding = percent(28).top();
+        // Well above the crosshair.
+        high.padding = vh(24).top();
         hud.spawn(high).with_child((
             Line::Center,
             text("", 30.0, PALE),
@@ -182,15 +183,37 @@ fn show_status(
     let ammo = p.ammo[p.weapon as usize];
     write(&mut lines, Line::Ammo, format!("{}  {ammo}", p.weapon.stats().name));
     write(&mut lines, Line::Speed, format!("{:.1} m/s", p.speed()));
-    let clock = format!("{}:{:02}", info.seconds_left / 60, info.seconds_left % 60);
+    let time = format!("{}:{:02}", info.seconds_left / 60, info.seconds_left % 60);
+    let clock = match info.horde {
+        None => time,
+        Some(h) if !info.playing => format!("Wave {} of {WAVES}", h.wave),
+        Some(h) if h.monsters == 0 => format!("Wave {} in {}", h.wave + 1, info.seconds_left),
+        Some(h) => format!("Wave {} of {WAVES}\n{} left", h.wave, h.monsters),
+    };
     write(&mut lines, Line::Clock, clock);
-    let center = if !info.playing {
+    let resting = info.horde.filter(|h| h.monsters == 0 && info.playing);
+    let center = if let Some(h) = info.horde.filter(|_| !info.playing) {
+        let result = if h.won {
+            "The district is saved".into()
+        } else {
+            format!("The district has fallen in wave {}", h.wave)
+        };
+        format!("{result}\nNext try in {}", info.seconds_left)
+    } else if !info.playing {
         let best = players.iter().max_by_key(|p| p.kills).map_or("Nobody", |p| &p.name);
         format!("{best} wins\nNext match in {}", info.seconds_left)
     } else if !look.mouse_held {
         "Click to continue\nEsc again to leave".into()
     } else if !p.alive() {
-        "You died".into()
+        match info.horde {
+            Some(_) => "You died\nYou return when the wave is beaten".into(),
+            None => "You died".into(),
+        }
+    } else if let Some(h) = resting.filter(|h| h.wave == 0 || info.seconds_left > 8) {
+        match h.wave {
+            0 => "The horde is coming".into(),
+            wave => format!("Wave {wave} beaten"),
+        }
     } else {
         String::new()
     };
@@ -234,7 +257,11 @@ fn show_scores(
     }
     let mut rows: Vec<_> = players.iter().collect();
     rows.sort_by_key(|(p, _)| (-p.kills, p.deaths, p.id));
-    let mut table = format!("First to {KILL_LIMIT}\n\n  {:<18}{:>6}{:>8}\n", "", "kills", "deaths");
+    let goal = match info.iter().next().and_then(|i| i.horde) {
+        Some(h) => format!("Wave {} of {WAVES}", h.wave),
+        None => format!("First to {KILL_LIMIT}"),
+    };
+    let mut table = format!("{goal}\n\n  {:<18}{:>6}{:>8}\n", "", "kills", "deaths");
     for (p, mine) in rows {
         let mark = if mine { '>' } else { ' ' };
         let name = if p.is_bot { format!("{} (bot)", p.name) } else { p.name.clone() };

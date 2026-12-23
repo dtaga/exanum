@@ -3,6 +3,15 @@ use glam::Vec3;
 use serde::{Deserialize, Serialize};
 use std::collections::VecDeque;
 
+/// The kinds of match.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Mode {
+    #[default]
+    Deathmatch,
+    /// Everyone together against waves of monsters.
+    Horde,
+}
+
 pub type PlayerId = u64;
 
 pub const KILL_LIMIT: i32 = 25;
@@ -65,6 +74,10 @@ pub struct Player {
 }
 
 impl Player {
+    pub fn is_monster(&self) -> bool {
+        self.state.body.is_monster()
+    }
+
     fn past_pos(&self, rewind: f32) -> Vec3 {
         // Entry 0 is the end of the previous step, which is one step ago.
         let back = (rewind - 1.0).max(0.0);
@@ -83,7 +96,8 @@ struct Hurt {
     weapon: Option<Weapon>,
 }
 
-/// The authoritative state of a running deathmatch.
+/// The authoritative state of a running match. Monsters are players too, but only
+/// [`Match::people`] have a score.
 pub struct Match {
     pub level: Level,
     nav: Nav,
@@ -93,13 +107,20 @@ pub struct Match {
     /// What each breakable piece can still take.
     piece_health: Vec<f32>,
     phase: Phase,
-    rng: Rng,
+    pub(crate) rng: Rng,
+    /// Present in horde mode.
+    pub(crate) horde: Option<Horde>,
     events: Vec<GameEvent>,
 }
 
 impl Match {
     pub fn new(level: Level) -> Self {
+        Self::with_mode(level, Mode::Deathmatch)
+    }
+
+    pub fn with_mode(level: Level, mode: Mode) -> Self {
         Self {
+            horde: (mode == Mode::Horde).then(Horde::new),
             nav: Nav::new(&level),
             pickup_timers: vec![0; level.pickups.len()],
             piece_health: level.pieces.iter().map(Piece::health).collect(),
@@ -121,6 +142,27 @@ impl Match {
 
     pub fn players(&self) -> &[Player] {
         &self.players
+    }
+
+    /// Everyone who is not a monster.
+    pub fn people(&self) -> impl Iterator<Item = &Player> {
+        self.players.iter().filter(|p| !p.is_monster())
+    }
+
+    pub fn horde(&self) -> Option<&Horde> {
+        self.horde.as_ref()
+    }
+
+    /// Monsters of the current wave that are still to be beaten.
+    pub fn monsters_left(&self) -> usize {
+        let here = self.players.iter().filter(|p| p.is_monster() && p.state.alive()).count();
+        here + self.horde.as_ref().map_or(0, |h| h.waiting.len())
+    }
+
+    /// Whether two players can hurt each other.
+    pub fn hostile(&self, me: PlayerId, other: &Player) -> bool {
+        let monster = |id| self.player(id).is_some_and(Player::is_monster);
+        me != other.id && (self.horde.is_none() || monster(me) != other.is_monster())
     }
 
     pub fn player(&self, id: PlayerId) -> Option<&Player> {
@@ -156,7 +198,7 @@ impl Match {
         }
     }
 
-    fn repair_level(&mut self) {
+    pub(crate) fn repair_level(&mut self) {
         self.piece_health = self.level.pieces.iter().map(Piece::health).collect();
         self.level.broken = 0;
         self.nav.refresh(0);
@@ -165,18 +207,56 @@ impl Match {
     pub fn add_player(&mut self, id: PlayerId, name: String, is_bot: bool) {
         self.remove_player(id);
         let spawn = self.choose_spawn();
+        self.push_player(id, name, is_bot, PlayerState::spawn(spawn.pos, spawn.yaw));
+    }
+
+    pub fn add_monster(&mut self, id: PlayerId, body: Body, pos: Vec3) {
+        let name = body.stats().name.to_string();
+        self.push_player(id, name, true, PlayerState::monster(body, pos));
+    }
+
+    fn push_player(&mut self, id: PlayerId, name: String, is_bot: bool, state: PlayerState) {
         self.players.push(Player {
             id,
             name,
             is_bot,
-            state: PlayerState::spawn(spawn.pos, spawn.yaw),
+            cmd: PlayerCmd { yaw: state.yaw, ..Default::default() },
+            state,
             kills: 0,
             deaths: 0,
-            cmd: PlayerCmd { yaw: spawn.yaw, ..Default::default() },
             rewind: 0.0,
             respawn_in: 0,
             history: VecDeque::new(),
         });
+    }
+
+    pub(crate) fn clear_monsters(&mut self) {
+        self.players.retain(|p| !p.is_monster());
+    }
+
+    /// Puts someone elsewhere at once.
+    pub(crate) fn move_to(&mut self, id: PlayerId, pos: Vec3) {
+        if let Some(p) = self.player_mut(id) {
+            (p.state.pos, p.state.vel) = (pos, Vec3::ZERO);
+            p.state.spawn_count = p.state.spawn_count.wrapping_add(1);
+            p.history.clear();
+        }
+    }
+
+    /// After a wave: the dead return, the hurt are healed and nobody is out of shells.
+    pub(crate) fn revive(&mut self) {
+        for i in 0..self.players.len() {
+            if self.players[i].is_monster() {
+                continue;
+            }
+            if !self.players[i].state.alive() {
+                self.respawn(i);
+            }
+            let p = &mut self.players[i].state;
+            p.health = MAX_HEALTH;
+            let shells = &mut p.ammo[Weapon::Shotgun as usize];
+            *shells = (*shells).max(Weapon::Shotgun.stats().start_ammo);
+        }
     }
 
     pub fn remove_player(&mut self, id: PlayerId) {
@@ -195,6 +275,13 @@ impl Match {
     /// Advances the match by one step.
     pub fn step(&mut self) -> Vec<GameEvent> {
         match &mut self.phase {
+            Phase::Playing { .. } if self.horde.is_some() => {
+                if self.step_horde() {
+                    self.end();
+                } else {
+                    self.step_playing();
+                }
+            }
             Phase::Playing { ticks_left } => {
                 *ticks_left = ticks_left.saturating_sub(1);
                 if *ticks_left == 0 {
@@ -218,11 +305,13 @@ impl Match {
         self.events.push(GameEvent::MatchEnded);
     }
 
-    fn restart(&mut self) {
+    pub(crate) fn restart(&mut self) {
         self.phase = Phase::Playing { ticks_left: MATCH_TICKS };
         self.reset_pickups();
         // Everyone respawns below, so nobody can be standing where a wall returns.
         self.repair_level();
+        self.clear_monsters();
+        self.horde = self.horde.is_some().then(Horde::new);
         for i in 0..self.players.len() {
             self.players[i].state.shots.clear();
             self.players[i].kills = 0;
@@ -233,8 +322,14 @@ impl Match {
     }
 
     fn step_playing(&mut self) {
+        // A dead monster stays a moment, so that everyone hears of its death.
+        self.players.retain(|p| !p.is_monster() || p.state.alive() || p.respawn_in > 0);
         for i in 0..self.players.len() {
-            if !self.players[i].state.alive() {
+            if self.players[i].is_monster() {
+                self.players[i].respawn_in = self.players[i].respawn_in.saturating_sub(1);
+                // They never run out.
+                self.players[i].state.ammo[Weapon::Nailgun as usize] = 200;
+            } else if !self.players[i].state.alive() && self.horde.is_none() {
                 self.players[i].respawn_in = self.players[i].respawn_in.saturating_sub(1);
                 if self.players[i].respawn_in == 0 {
                     self.respawn(i);
@@ -250,15 +345,17 @@ impl Match {
             let targets: Vec<Target> = self
                 .players
                 .iter()
-                .enumerate()
-                .filter(|(j, p)| *j != i && p.state.alive())
-                .map(|(_, p)| Target { id: p.id, pos: p.state.pos })
+                .filter(|p| p.state.alive() && self.hostile(self.players[i].id, p))
+                .map(|p| Target { id: p.id, pos: p.state.pos, half: p.state.half() })
                 .collect();
             let shooter = &mut self.players[i];
             let cmd = shooter.cmd;
             let out = step_player(&mut shooter.state, &cmd, &self.level, &targets);
             if out.fired == Some(Weapon::Shotgun) {
                 self.fire_shotgun(i, &mut hurts, &mut cracks);
+            }
+            if out.strike {
+                self.strike(i, &mut hurts, &mut pushes, &mut cracks);
             }
             for impact in &out.impacts {
                 if impact.weapon == Weapon::Rocket && impact.direct.is_some() {
@@ -290,7 +387,7 @@ impl Match {
             p.history.push_front(p.state.pos);
             p.history.truncate(MAX_REWIND as usize + 2);
         }
-        if self.players.iter().any(|p| p.kills >= KILL_LIMIT) {
+        if self.horde.is_none() && self.players.iter().any(|p| p.kills >= KILL_LIMIT) {
             self.end();
         }
     }
@@ -298,11 +395,11 @@ impl Match {
     fn fire_shotgun(&self, shooter: usize, hurts: &mut Vec<Hurt>, cracks: &mut Vec<(usize, f32)>) {
         let me = &self.players[shooter];
         let eye = me.state.eye();
-        let targets: Vec<(PlayerId, Vec3)> = self
+        let targets: Vec<(PlayerId, Vec3, Vec3)> = self
             .players
             .iter()
-            .filter(|p| p.id != me.id && p.state.alive())
-            .map(|p| (p.id, p.past_pos(me.rewind)))
+            .filter(|p| self.hostile(me.id, p) && p.state.alive())
+            .map(|p| (p.id, p.past_pos(me.rewind), p.state.half()))
             .collect();
         let mut totals: Vec<(PlayerId, f32)> = Vec::new();
         for dir in pellet_dirs(&me.state) {
@@ -310,7 +407,9 @@ impl Match {
             let reach = wall.map_or(SHOTGUN_RANGE, |hit| hit.t * SHOTGUN_RANGE);
             let hit = targets
                 .iter()
-                .filter_map(|(id, pos)| Some((ray_player(eye, dir, reach, *pos)?, *id)))
+                .filter_map(|(id, pos, half)| {
+                    Some((ray_player(eye, dir, reach, *pos, *half)?, *id))
+                })
                 .min_by(|a, b| a.0.total_cmp(&b.0));
             if let Some((_, id)) = hit {
                 let damage = Weapon::Shotgun.stats().damage;
@@ -338,7 +437,8 @@ impl Match {
         pushes: &mut Vec<(usize, Vec3)>,
     ) {
         let attacker = self.players[shooter].id;
-        let base = impact.weapon.stats().damage;
+        let scale = self.players[shooter].state.body.stats().weapon_damage;
+        let base = impact.weapon.stats().damage * scale;
         let mut hurt = |victim, amount| {
             hurts.push(Hurt {
                 attacker: Some(attacker),
@@ -354,7 +454,7 @@ impl Match {
             return;
         }
         for (i, p) in self.players.iter().enumerate().filter(|(_, p)| p.state.alive()) {
-            let strength = splash_at(&self.level, impact.pos, p.state.pos);
+            let strength = splash_at(&self.level, impact.pos, p.state.pos, p.state.half());
             if strength <= 0.0 {
                 continue;
             }
@@ -363,9 +463,48 @@ impl Match {
                 hurt(p.id, base * strength * SELF_DAMAGE);
                 continue;
             }
+            if !self.hostile(attacker, p) {
+                continue;
+            }
             pushes.push((i, splash_push(strength, impact.pos, p.state.pos)));
             if impact.direct != Some(p.id) {
                 hurt(p.id, base * strength);
+            }
+        }
+    }
+
+    /// A blow with claws or fists at everything in front.
+    fn strike(
+        &self,
+        attacker: usize,
+        hurts: &mut Vec<Hurt>,
+        pushes: &mut Vec<(usize, Vec3)>,
+        cracks: &mut Vec<(usize, f32)>,
+    ) {
+        let me = &self.players[attacker];
+        let Some(melee) = me.state.body.stats().melee else { return };
+        let ahead = (me.state.aim() * Vec3::new(1.0, 0.0, 1.0)).normalize_or_zero();
+        for (i, p) in self.players.iter().enumerate() {
+            let to = ((p.state.pos - me.state.pos) * Vec3::new(1.0, 0.0, 1.0)).normalize_or(ahead);
+            if p.state.alive()
+                && self.hostile(me.id, p)
+                && crate::horde::gap(&me.state, &p.state) < melee.reach
+                // Up against each other there is no in front.
+                && (to.dot(ahead) > 0.2 || crate::horde::gap(&me.state, &p.state) < 0.1)
+                && self.level.line_of_sight(me.state.eye(), p.state.eye())
+            {
+                let (attacker, victim) = (Some(me.id), p.id);
+                hurts.push(Hurt { attacker, victim, amount: melee.damage, weapon: None });
+                pushes.push((i, (to + Vec3::Y * 0.35) * melee.push));
+            }
+        }
+        if melee.wreck > 0.0 {
+            for (i, piece) in self.level.pieces.iter().enumerate() {
+                let nearest = me.state.pos.clamp(piece.min, piece.max);
+                let off = (nearest - me.state.pos).abs() - me.state.half();
+                if off.max(Vec3::ZERO).length() < melee.reach {
+                    cracks.push((i, melee.wreck));
+                }
             }
         }
     }
@@ -463,7 +602,26 @@ impl Match {
     }
 
     /// Picks one of the three spawns furthest from living players.
+    /// Against the horde it is one near a friend instead, away from monsters.
     fn choose_spawn(&mut self) -> Spawn {
+        if self.horde.is_some() && !self.level.spawns.is_empty() {
+            let nearest = |spawn: &Spawn, monsters: bool| {
+                self.players
+                    .iter()
+                    .filter(|p| p.state.alive() && p.is_monster() == monsters)
+                    .map(|p| p.state.pos.distance(spawn.pos))
+                    .fold(f32::INFINITY, f32::min)
+            };
+            let first = self.rng.clone().index(self.level.spawns.len());
+            let safe = |s: &&Spawn| nearest(s, true) > 12.0;
+            let near = |s: &&Spawn| nearest(s, false);
+            let chosen =
+                self.level.spawns.iter().filter(safe).min_by(|a, b| near(a).total_cmp(&near(b)));
+            let friends = self.people().any(|p| p.state.alive());
+            let spawn = chosen.filter(|_| friends).copied().unwrap_or(self.level.spawns[first]);
+            self.rng.next_u32();
+            return spawn;
+        }
         let mut spawns: Vec<(f32, Spawn)> = self
             .level
             .spawns

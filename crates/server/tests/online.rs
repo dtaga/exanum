@@ -28,7 +28,10 @@ fn ready(app: &mut App) {
 
 impl Net {
     fn new(fill_to: usize) -> Self {
-        let config = ServerConfig::solo(fill_to).unwrap();
+        Self::with(ServerConfig::solo(fill_to).unwrap())
+    }
+
+    fn with(config: ServerConfig) -> Self {
         let addr = config.addr;
         let mut server = build_server(config);
         ready(&mut server);
@@ -351,4 +354,63 @@ fn a_ten_minute_match_stays_in_agreement() {
         scores(&mut n.clients[0]) == truth
             && broken(&n.clients[0]) == n.server.world().resource::<Game>().rules.level.broken
     });
+}
+
+fn monsters(app: &mut App) -> usize {
+    let mut q = app.world_mut().query::<&NetPlayer>();
+    q.iter(app.world()).filter(|p| p.0.body.is_monster() && p.0.alive()).count()
+}
+
+fn horde(app: &mut App) -> Option<HordeInfo> {
+    let mut q = app.world_mut().query::<&MatchInfo>();
+    q.iter(app.world()).next()?.horde
+}
+
+#[test]
+fn clients_see_the_horde_come_and_go() {
+    let mut net = Net::with(ServerConfig::solo(2).unwrap().horde());
+    let lag = LinkConditionerConfig::default().with_incoming_latency(Duration::from_millis(80));
+    net.add_client(Some(lag));
+    net.until("the client has a player", |n| own_state(&mut n.clients[0]).is_some());
+    assert_eq!(horde(&mut net.clients[0]).unwrap().wave, 0);
+    net.add_client(None);
+    net.until("monsters arrive on both screens", |n| n.clients.iter_mut().all(|c| monsters(c) > 0));
+    // Two people take part, so the bot has left; monsters are not on the scoreboard.
+    let names: Vec<_> = scores(&mut net.clients[0]).into_keys().collect();
+    assert_eq!(names, ["Client 1", "Client 2"]);
+
+    net.until("the wave is beaten", |n| {
+        let rules = &mut n.server.world_mut().resource_mut::<Game>().rules;
+        let ids: Vec<_> = rules.players().iter().filter(|p| p.is_monster()).map(|p| p.id).collect();
+        for id in ids {
+            rules.damage(None, id, 9999.0, None);
+        }
+        n.clients.iter_mut().all(|c| {
+            let info = horde(c).unwrap();
+            info.wave == 1 && info.monsters == 0 && monsters(c) == 0
+        })
+    });
+    // The dead stay for a moment, then only people are left.
+    net.until("dead monsters are removed", |n| {
+        n.clients.iter_mut().all(|c| {
+            let mut q = c.world_mut().query::<&NetPlayer>();
+            q.iter(c.world()).count() == 2
+        })
+    });
+    leave(net.clients[0].world_mut());
+    assert_eq!(horde(&mut net.clients[0]), None);
+}
+
+#[test]
+fn a_fifth_player_cannot_join_the_horde() {
+    let mut net = Net::with(ServerConfig::solo(2).unwrap().horde());
+    for _ in 0..4 {
+        net.add_client(None);
+    }
+    net.until("four are in", |n| n.clients.iter_mut().all(|c| own_state(c).is_some()));
+    net.add_client(None);
+    net.pump(2.0);
+    assert!(own_state(&mut net.clients[4]).is_none());
+    let people = net.server.world().resource::<Game>().rules.people().count();
+    assert_eq!(people, 4);
 }
