@@ -3,7 +3,7 @@
 A fast, networked arena shooter in Rust: rocket jumps, strafe jumping and vaulting,
 set in the cathedral district of a rain-soaked gothic megacity. Inspired by Quake.
 
-Website: [exanum.com](https://exanum.com)
+**[Download for Mac, Windows or Linux](#download)** · Website: [exanum.com](https://exanum.com)
 
 ![Rocket-jumping through a stained-glass window, blasting through a wall and fighting the horde](docs/images/gameplay.webp)
 
@@ -20,13 +20,31 @@ Website: [exanum.com](https://exanum.com)
 
 *The three enemies of the horde, posed for the picture: cyber-ghoul, cultist gunner and brute.*
 
-## Play
+## Download
+
+| System | Download | How to start |
+|---|---|---|
+| Mac (12 or newer) | [exanum-mac.zip](https://github.com/dtaga/exanum/releases/latest/download/exanum-mac.zip) | Unzip and open **Exanum** |
+| Windows (64-bit) | [exanum-windows.zip](https://github.com/dtaga/exanum/releases/latest/download/exanum-windows.zip) | Unzip everything, then run `exanum.exe` |
+| Linux (64-bit, Vulkan) | [exanum-linux.tar.gz](https://github.com/dtaga/exanum/releases/latest/download/exanum-linux.tar.gz) | Unpack, then run `./exanum` |
+
+This is an early version and is not signed, so your computer will warn you the first time.
+On a Mac, try to open it once, then choose **Open Anyway** in System Settings > Privacy & Security.
+On Windows, choose **More info**, then **Run anyway**.
+
+The Windows and Linux versions have hardly been played yet: please
+[report what goes wrong](https://github.com/dtaga/exanum/issues). What Linux needs is in the
+[release notes](https://github.com/dtaga/exanum/releases/latest).
+
+Or build it yourself with [Rust](https://rustup.rs), which takes a few minutes the first time:
 
 ```bash
 cargo run --release -p qf-client
 ```
 
-The first build takes a few minutes. Choose **Play with bots** for a
+## Play
+
+Choose **Play with bots** for a
 deathmatch, or **Play with a bot** to face the horde.
 
 | Control | Action |
