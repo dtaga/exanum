@@ -72,7 +72,7 @@ jobs:
 
       # These machines have no graphics card, so the picture is drawn by the processor.
       - if: matrix.system == 'linux'
-        run: sudo apt-get install -y gdb mesa-vulkan-drivers xvfb
+        run: sudo apt-get install -y gdb libxkbcommon-x11-0 mesa-vulkan-drivers xvfb
       - name: Start the packed game
         timeout-minutes: 12
         run: tools/package/start.sh ${{ matrix.system }} started
