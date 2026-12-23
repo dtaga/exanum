@@ -10,7 +10,9 @@ use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::input::mouse::MouseButtonInput;
 use bevy::prelude::*;
+use bevy::render::render_resource::PipelineCache;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
+use bevy::render::{Render, RenderApp};
 use bevy::time::Real;
 use bevy::ui::UiGlobalTransform;
 use bevy::window::{PrimaryWindow, WindowEvent};
@@ -19,6 +21,7 @@ use qf_net::{Arena, LocalCmd, MatchInfo, NetPlayer};
 use qf_sim::{Body, FIRE, JUMP, Mode, PlayerCmd, PlayerState};
 use std::f32::consts::PI;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 fn option(name: &str) -> bool {
     std::env::args().any(|a| a == name)
@@ -30,15 +33,61 @@ pub fn plugin(app: &mut App) {
     if option("--smoke") {
         app.add_systems(Startup, |mut window: Single<&mut Window, With<PrimaryWindow>>| {
             window.resolution.set(480.0, 270.0);
-        });
+        })
+        .add_systems(Last, wait_for_drawing);
+        if let Some(render) = app.get_sub_app_mut(RenderApp) {
+            render.add_systems(Render, count_shaders);
+        }
     }
     app.insert_resource(Folder(folder.into()))
         .add_plugins(FrameTimeDiagnosticsPlugin::default())
         .init_resource::<Fixed>()
+        .init_resource::<Waited>()
         .init_resource::<Damage>()
         .add_systems(RunFixedMainLoop, pretend.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
         .add_systems(PostUpdate, (direct, act))
         .add_systems(PostUpdate, hold_view.after(CameraMoved).before(TransformSystems::Propagate));
+}
+
+/// Shaders that are not ready yet.
+static SHADERS: AtomicUsize = AtomicUsize::new(0);
+/// The longest `--smoke` may take, in seconds.
+const PATIENCE: f32 = 420.0;
+
+/// Seconds spent waiting for shaders and pictures. The script stands still meanwhile:
+/// without a graphics card, and with few processor cores, shaders take minutes, and
+/// pictures are saved by the same threads.
+#[derive(Resource, Default)]
+struct Waited(f32);
+
+fn count_shaders(cache: Option<Res<PipelineCache>>) {
+    if let Some(cache) = cache {
+        SHADERS.store(cache.waiting_pipelines().count(), Ordering::Relaxed);
+    }
+}
+
+fn wait_for_drawing(
+    time: Res<Time<Real>>,
+    pictures: Query<(), With<Screenshot>>,
+    mut waited: ResMut<Waited>,
+    mut frames: Local<u32>,
+    mut told: Local<f32>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    let (shaders, pictures) = (SHADERS.load(Ordering::Relaxed), pictures.iter().count());
+    if shaders + pictures > 0 {
+        waited.0 += time.delta_secs();
+    }
+    *frames += 1;
+    let now = time.elapsed_secs();
+    if now - *told >= 5.0 {
+        *told = now;
+        info!("{now:.0} s, frame {}: waiting for {shaders} shaders, {pictures} pictures", *frames);
+    }
+    if now > PATIENCE {
+        error!("gave up waiting for {shaders} shaders and {pictures} pictures");
+        exit.write(AppExit::error());
+    }
 }
 
 /// Where the camera stands instead of in the player's head.
@@ -126,8 +175,7 @@ const SMOKE_SCRIPT: &[(f32, Step)] = &[
     (16.0, Step::Shot),
     (24.0, Step::Shot),
     (32.0, Step::Shot),
-    // At a few frames per second the last picture takes a while to arrive.
-    (45.0, Step::Quit),
+    (33.0, Step::Quit),
 ];
 
 /// With `--horde-only` after the folder: just the horde.
@@ -251,7 +299,7 @@ const SCRIPT: &[(f32, Step)] = &[
 fn direct(
     (mut commands, posed): (Commands, Query<Entity, With<Posed>>),
     folder: Res<Folder>,
-    time: Res<Time<Real>>,
+    (time, waited): (Res<Time<Real>>, Res<Waited>),
     diagnostics: Res<DiagnosticsStore>,
     window: Single<(Entity, &Window), With<PrimaryWindow>>,
     solo: Query<&UiGlobalTransform, With<SoloButton>>,
@@ -273,7 +321,7 @@ fn direct(
         _ => SCRIPT,
     };
     let Some((at, step)) = script.get(*next) else { return };
-    if time.elapsed_secs() < *at {
+    if time.elapsed_secs() - waited.0 < *at {
         return;
     }
     *next += 1;
