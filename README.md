@@ -3,6 +3,17 @@
 A fast, networked arena shooter in Rust: rocket jumps, strafe jumping and vaulting,
 set in the cathedral district of a rain-soaked gothic megacity.
 
+![The cathedral square at night in the rain, lit by stained glass and neon](docs/images/cathedral.jpg)
+
+| | |
+|---|---|
+| ![A street with glowing stained-glass windows and a neon arch](docs/images/street.jpg) | ![A stone wall bursting into rubble](docs/images/breaking-wall.jpg) |
+| The neon streets | Walls marked with a red cross can be broken |
+
+![A cyber-ghoul, a cultist gunner and a brute standing in the street](docs/images/horde.jpg)
+
+*The three enemies of the horde, posed for the picture: cyber-ghoul, cultist gunner and brute.*
+
 ## Play
 
 ```bash
