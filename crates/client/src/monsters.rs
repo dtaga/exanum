@@ -4,6 +4,7 @@ use crate::art::Art;
 use crate::audio::Play;
 use crate::breakage::Scatter;
 use crate::effects::{Dust, Explode};
+use crate::outline::{Outline, line};
 use crate::play::CameraMoved;
 use bevy::prelude::*;
 use lightyear::prelude::Interpolated;
@@ -70,7 +71,8 @@ fn dress(
     mut commands: Commands,
     art: Res<Art>,
     mut materials: ResMut<Assets<StandardMaterial>>,
-    mut accents: Local<[Option<Handle<StandardMaterial>>; 4]>,
+    mut outlines: ResMut<Assets<Outline>>,
+    mut accents: Local<[Option<(Handle<StandardMaterial>, Handle<Outline>)>; 4]>,
     monsters: Query<(Entity, &NetPlayer), (With<Interpolated>, Without<Beast>)>,
 ) {
     for (entity, monster) in &monsters {
@@ -79,17 +81,22 @@ fn dress(
             continue;
         }
         let shape = shape(body);
-        let accent = accents[body as usize].get_or_insert_with(|| {
-            materials.add(StandardMaterial {
+        let (accent, outline) = accents[body as usize].get_or_insert_with(|| {
+            let accent = materials.add(StandardMaterial {
                 base_color: Color::BLACK,
                 emissive: shape.glow,
                 ..default()
-            })
+            });
+            (accent, outlines.add(Outline::new(shape.glow)))
         });
         let swaps = [("mantle", "banner"), ("glow", "glow_red")];
         let mut spawn = |name: &str, at: Vec3| {
             let at = Transform::from_translation(at);
-            art.spawn_with(&mut commands, name, at, &swaps, Some(accent))
+            let part = art.spawn_with(&mut commands, name, at, &swaps, Some(accent));
+            if let Some(shell) = art.shell(name) {
+                commands.entity(part).with_child(line(shell, outline));
+            }
+            part
         };
         let mut parts: Vec<Entity> = shape.parts.iter().map(|n| spawn(n, Vec3::ZERO)).collect();
         let mirror = |v: Vec3, i: usize| if i == 0 { v * Vec3::new(-1.0, 1.0, 1.0) } else { v };

@@ -1,5 +1,8 @@
 An early version: deathmatch with bots or online, and co-op Horde for one to four players.
 
+**New in 0.1.1:** enemies have a glowing outline, so they are much easier to see in the dark
+and from far away. Friends do not glow, and walls still hide everyone.
+
 | System | Download | How to start |
 |---|---|---|
 | Mac (12 or newer) | `exanum-mac.zip` | Unzip and open **Exanum** |

@@ -18,6 +18,7 @@ mod hints;
 mod hud;
 mod menu;
 mod monsters;
+mod outline;
 mod pace;
 mod play;
 mod players;
@@ -49,7 +50,7 @@ fn main() {
                 .set(WindowPlugin { primary_window: Some(window), ..default() })
                 .set(AssetPlugin { file_path: art::folder(), ..default() }),
         )
-        .add_plugins((ClientNetPlugin, pace::plugin))
+        .add_plugins((ClientNetPlugin, pace::plugin, outline::plugin))
         .init_state::<Screen>()
         .add_plugins((
             art::plugin,

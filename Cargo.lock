@@ -6754,7 +6754,7 @@ checksum = "9d5207175643fe365c695fd1305b42d6092df342c55a9e9468fed7f65b6ad54f"
 
 [[package]]
 name = "qf-client"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bevy",
  "lightyear",
@@ -6765,7 +6765,7 @@ dependencies = [
 
 [[package]]
 name = "qf-net"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bevy",
  "lightyear",
@@ -6775,7 +6775,7 @@ dependencies = [
 
 [[package]]
 name = "qf-server"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "bevy",
  "lightyear",
@@ -6785,7 +6785,7 @@ dependencies = [
 
 [[package]]
 name = "qf-sim"
-version = "0.1.0"
+version = "0.1.1"
 dependencies = [
  "glam",
  "serde",

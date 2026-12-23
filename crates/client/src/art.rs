@@ -2,6 +2,7 @@
 //!
 //! The files are made by the scripts in `tools/`.
 
+use crate::outline;
 use bevy::asset::{LoadState, RenderAssetUsages};
 use bevy::gltf::{Gltf, GltfMesh};
 use bevy::image::{
@@ -34,10 +35,16 @@ pub fn folder() -> String {
 #[derive(Resource)]
 pub struct Art {
     models: HashMap<String, Vec<(Handle<Mesh>, String)>>,
+    /// Around the models of which enemies are made.
+    shells: HashMap<String, Handle<Mesh>>,
     materials: HashMap<String, Handle<StandardMaterial>>,
 }
 
 impl Art {
+    pub fn shell(&self, name: &str) -> Option<Handle<Mesh>> {
+        self.shells.get(name).cloned()
+    }
+
     pub fn material(&self, name: &str) -> Handle<StandardMaterial> {
         self.materials.get(name).unwrap_or_else(|| panic!("no material {name}")).clone()
     }
@@ -84,6 +91,9 @@ impl Art {
 
 /// Materials that give light, so they should not throw shadows.
 const GLOWING: [&str; 7] = ["neon", "glow", "lamp", "fire", "bolt", "accent", "beacon"];
+
+/// How the names of models begin which can be enemies.
+const ENEMIES: [&str; 4] = ["ghoul", "brute", "figure", "cultist"];
 
 #[derive(Resource)]
 struct Loading {
@@ -277,6 +287,7 @@ fn finish(
     mut loading: ResMut<Loading>,
     files: Res<Assets<Gltf>>,
     meshes: Res<Assets<GltfMesh>>,
+    mut shapes: ResMut<Assets<Mesh>>,
     mut exit: MessageWriter<AppExit>,
 ) {
     if let LoadState::Failed(e) = server.load_state(&loading.models) {
@@ -291,15 +302,21 @@ fn finish(
     let Some(file) = files.get(&loading.models) else { return };
     let names: HashMap<_, _> =
         file.named_materials.iter().map(|(name, handle)| (handle.id(), name.to_string())).collect();
-    let mut models = HashMap::new();
+    let (mut models, mut found) = (HashMap::new(), Vec::new());
     for (name, mesh) in &file.named_meshes {
         let Some(mesh) = meshes.get(mesh) else { continue };
         let parts = mesh.primitives.iter().map(|p| {
             let material = p.material.as_ref().and_then(|m| names.get(&m.id()));
             (p.mesh.clone(), material.cloned().unwrap_or_else(|| "stone".into()))
         });
+        if ENEMIES.iter().any(|e| name.starts_with(e)) {
+            let parts = mesh.primitives.iter().filter_map(|p| shapes.get(&p.mesh));
+            found.push((name.to_string(), outline::shell(parts)));
+        }
         models.insert(name.to_string(), parts.collect());
     }
-    commands.insert_resource(Art { models, materials: std::mem::take(&mut loading.materials) });
+    let shells = found.into_iter().map(|(name, mesh)| (name, shapes.add(mesh))).collect();
+    let materials = std::mem::take(&mut loading.materials);
+    commands.insert_resource(Art { models, shells, materials });
     commands.remove_resource::<Loading>();
 }

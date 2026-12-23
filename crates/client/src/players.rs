@@ -3,6 +3,7 @@
 use crate::Screen;
 use crate::art::Art;
 use crate::effects::Explode;
+use crate::outline::{Outline, line};
 use crate::play::{CameraMoved, Eyes, Look, Mine};
 use bevy::prelude::*;
 use lightyear::prelude::{Controlled, Interpolated};
@@ -53,6 +54,7 @@ fn dress_players(
     mut commands: Commands,
     art: Res<Art>,
     mut materials: ResMut<Assets<StandardMaterial>>,
+    mut outlines: ResMut<Assets<Outline>>,
     info: Query<&MatchInfo>,
     players: Query<
         (Entity, &PlayerInfo),
@@ -83,6 +85,15 @@ fn dress_players(
             let at = Transform::from_xyz(0.16, 0.18, -0.22);
             art.spawn(&mut commands, name, at, &[("glow", glow)])
         });
+        if !horde {
+            let outline = outlines.add(Outline::new(bright));
+            let names = ["figure_body", "figure_coat", "figure_leg", "figure_leg"];
+            for (part, name) in parts.iter().chain(&legs).zip(names) {
+                if let Some(shell) = art.shell(name) {
+                    commands.entity(*part).with_child(line(shell, &outline));
+                }
+            }
+        }
         // A faint aura so that nobody disappears in the shadows.
         let aura = commands
             .spawn((
