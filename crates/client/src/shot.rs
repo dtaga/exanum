@@ -38,7 +38,8 @@ pub fn plugin(app: &mut App) {
         app.add_systems(Startup, |mut window: Single<&mut Window, With<PrimaryWindow>>| {
             window.resolution.set(480.0, 270.0);
         })
-        .add_systems(Last, wait_for_drawing);
+        // Before the script looks at the clock: one frame can take several seconds.
+        .add_systems(PreUpdate, wait_for_drawing);
         if let Some(render) = app.get_sub_app_mut(RenderApp) {
             render.add_systems(Render, count_shaders);
         }
@@ -103,9 +104,10 @@ fn wait_for_drawing(
 ) {
     let (shaders, pictures) = (SHADERS.load(Ordering::Relaxed), pictures.iter().count());
     // It takes a few frames to find out which shaders are needed.
-    if shaders + pictures > 0 || *frames < 30 {
-        waited.0 += time.delta_secs();
-    }
+    let busy = shaders + pictures > 0 || *frames < 30;
+    // Otherwise at most a second at a time, so that no step is skipped over.
+    let counts = if busy { 0.0 } else { time.delta_secs().min(1.0) };
+    waited.0 += time.delta_secs() - counts;
     *frames += 1;
     let now = time.elapsed_secs();
     if now - *told >= 5.0 {
