@@ -5,10 +5,14 @@ use crate::Screen;
 use crate::effects::Explode;
 use crate::menu::{Leave, SoloButton, Start};
 use crate::play::{CameraMoved, Eyes, Look, Mine};
+use bevy::anti_alias::smaa::Smaa;
 use bevy::diagnostic::{DiagnosticsStore, FrameTimeDiagnosticsPlugin};
 use bevy::input::ButtonState;
 use bevy::input::keyboard::{Key, KeyboardInput, NativeKey};
 use bevy::input::mouse::MouseButtonInput;
+use bevy::light::VolumetricFog;
+use bevy::pbr::ScreenSpaceReflections;
+use bevy::post_process::bloom::Bloom;
 use bevy::prelude::*;
 use bevy::render::render_resource::PipelineCache;
 use bevy::render::view::screenshot::{Screenshot, save_to_disk};
@@ -39,6 +43,7 @@ pub fn plugin(app: &mut App) {
             render.add_systems(Render, count_shaders);
         }
     }
+    app.add_systems(PostStartup, go_without);
     app.insert_resource(Folder(folder.into()))
         .add_plugins(FrameTimeDiagnosticsPlugin::default())
         .init_resource::<Fixed>()
@@ -47,6 +52,28 @@ pub fn plugin(app: &mut App) {
         .add_systems(RunFixedMainLoop, pretend.in_set(RunFixedMainLoopSystems::BeforeFixedMainLoop))
         .add_systems(PostUpdate, (direct, act))
         .add_systems(PostUpdate, hold_view.after(CameraMoved).before(TransformSystems::Propagate));
+}
+
+/// `--without ssr,fog,smaa,bloom,shadows` switches effects off, to find out which one a
+/// driver has trouble with.
+fn go_without(
+    eyes: Single<Entity, With<Eyes>>,
+    mut lights: Query<&mut DirectionalLight>,
+    mut commands: Commands,
+) {
+    let Some(list) = std::env::args().skip_while(|a| a != "--without").nth(1) else { return };
+    let mut eyes = commands.entity(*eyes);
+    for effect in list.split(',') {
+        info!("without {effect}");
+        match effect {
+            "ssr" => drop(eyes.remove::<ScreenSpaceReflections>()),
+            "fog" => drop(eyes.remove::<VolumetricFog>()),
+            "smaa" => drop(eyes.remove::<Smaa>()),
+            "bloom" => drop(eyes.remove::<Bloom>()),
+            "shadows" => lights.iter_mut().for_each(|mut l| l.shadow_maps_enabled = false),
+            _ => warn!("no such effect"),
+        }
+    }
 }
 
 /// Shaders that are not ready yet.

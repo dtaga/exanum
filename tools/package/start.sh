@@ -1,12 +1,13 @@
 #!/bin/bash
 # Starts the packed game, lets it play by itself and checks that it drew pictures.
-# Usage: tools/package/start.sh <mac|windows|linux> <empty folder for the results>
+# Usage: tools/package/start.sh <mac|windows|linux> <empty folder for the results> [options for the game]
 set -u
 system=$1
 packed="$(cd "$(dirname "$0")/../.." && pwd)/target/dist"
 mkdir -p "$2/shots" && cd "$2" || exit 1
+shift 2
 export RUST_LOG="info,wgpu=error,naga=warn,lightyear_debug=off"
-limit=480
+limit=${LIMIT:-480}
 
 run=()
 case $system in
@@ -19,7 +20,7 @@ linux)
     ;;
 esac
 
-${run[@]+"${run[@]}"} "$game" --shot shots --smoke >game.log 2>&1 &
+${run[@]+"${run[@]}"} "$game" --shot shots --smoke "$@" >game.log 2>&1 &
 job=$!
 seconds=0
 while kill -0 $job 2>/dev/null && [ $seconds -lt $limit ]; do

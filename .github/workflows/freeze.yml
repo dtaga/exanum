@@ -1,0 +1,49 @@
+# For now: which effect freezes the old Linux software driver?
+name: Freeze
+on:
+  push:
+    branches: [launch-page]
+permissions:
+  contents: read
+concurrency:
+  group: freeze
+  cancel-in-progress: true
+jobs:
+  pack:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - uses: actions/cache/restore@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: linux-${{ hashFiles('Cargo.lock') }}-none
+          restore-keys: linux-${{ hashFiles('Cargo.lock') }}-
+      - run: cargo build --release --locked -p qf-client -p qf-server
+      - run: rm -rf target/dist && tools/package/package.sh linux
+      - uses: actions/upload-artifact@v4
+        with:
+          name: freeze-linux
+          path: target/dist/exanum-*
+          compression-level: 0
+  try:
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-22.04]
+        without: [ssr, fog, smaa, bloom, shadows, "ssr,fog,smaa,bloom,shadows"]
+        include:
+          - { os: ubuntu-24.04, without: nothing }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: freeze-linux
+          path: target/dist
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev1 libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 mesa-vulkan-drivers xvfb
+      - run: LIMIT=270 tools/package/start.sh linux started --without "${{ matrix.without }}"
