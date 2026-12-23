@@ -53,14 +53,14 @@ fn health(m: &Match, id: PlayerId) -> i16 {
 #[test]
 fn waves_grow_and_scale_with_the_team() {
     let mut rng = Rng::new(3);
-    let mut size = |wave, people| wave_of(wave, people, &mut rng).len();
+    let mut size = |wave, people: u32| wave_of(wave, people as f32, &mut rng).len();
     for wave in 1..WAVES {
         assert!(size(wave + 1, 1) > size(wave, 1), "wave {wave}");
         assert!(size(wave, 4) > size(wave, 1), "wave {wave}");
     }
-    let first = wave_of(1, 1, &mut rng);
+    let first = wave_of(1, 1.0, &mut rng);
     assert!(first.iter().all(|b| *b == Body::Ghoul), "{first:?}");
-    let last = wave_of(WAVES, 1, &mut rng);
+    let last = wave_of(WAVES, 1.0, &mut rng);
     for body in [Body::Ghoul, Body::Gunner, Body::Brute] {
         assert!(last.contains(&body), "no {body:?} in the last wave");
     }
@@ -77,12 +77,13 @@ fn a_blow_lands_after_the_windup_and_can_be_dodged() {
         if dodge {
             m.player_mut(A).unwrap().state.pos.z += 4.0;
         }
-        for _ in 0..ticks(0.3) {
+        for _ in 0..ticks(0.4) {
             m.step();
         }
         health(&m, A)
     };
-    assert_eq!(blow(false), 88);
+    // The first wave does half damage.
+    assert_eq!(blow(false), 94);
     assert_eq!(blow(true), 100);
 }
 
@@ -118,7 +119,7 @@ fn friends_cannot_hurt_each_other_but_monsters_can_be_hurt() {
 #[test]
 fn the_run_ends_when_everyone_is_down_and_starts_over() {
     let mut run = Run::new(2, 0);
-    for _ in 0..ticks(8.0) {
+    for _ in 0..ticks(16.0) {
         run.m.step();
     }
     assert_eq!(run.m.horde().unwrap().wave(), 1);
@@ -157,7 +158,8 @@ fn the_dead_return_when_a_wave_is_beaten_and_the_last_wave_wins() {
             run.m.damage(Some(B), id, 9999.0, None);
         }
         let events = run.m.step();
-        if run.m.horde().unwrap().rest() == ticks(12.0) {
+        let horde = run.m.horde().unwrap();
+        if horde.wave() > 0 && horde.rest() == ticks(12.0) {
             waves_won += 1;
             assert!(run.m.player(A).unwrap().state.alive(), "still dead after the wave");
         }
@@ -282,4 +284,41 @@ fn monsters_do_not_stop_attacking() {
         }
     }
     assert!(quiet.is_empty(), "{quiet:#?}");
+}
+
+#[test]
+fn the_first_wave_is_gentle() {
+    // One person with a bot at their side, who does nothing but stand there.
+    let mut m = Match::with_mode(Level::cathedral(), Mode::Horde);
+    m.add_player(A, "A".into(), false);
+    m.add_player(B, "Bot".into(), true);
+    assert!(m.player(A).unwrap().state.ammo[Weapon::Nailgun as usize] >= 60);
+    let mut arrived = 0;
+    let mut most = 0;
+    let mut wave_began = None;
+    for tick in 0..ticks(40.0) {
+        m.step();
+        most = most.max(m.monsters_left());
+        if most > 0 {
+            wave_began.get_or_insert(tick);
+        }
+        arrived = arrived.max(m.players().iter().filter(|p| p.is_monster()).count());
+        if wave_began.is_some_and(|t| tick < t + ticks(10.0)) {
+            assert!(m.player(A).unwrap().state.alive(), "dead within ten seconds");
+        }
+    }
+    assert!(wave_began.unwrap() >= ticks(13.0), "no time to read");
+    assert_eq!((most, arrived), (4, 4));
+    let ghoul = Body::Ghoul.stats().speed;
+    assert!(ghoul < Body::Human.stats().speed, "ghouls cannot be outrun");
+}
+
+#[test]
+fn the_shotgun_refills_a_little() {
+    let mut m = yard(Body::Gunner, vec3(0.0, 0.0, -50.0), false);
+    m.player_mut(A).unwrap().state.ammo = [0; 3];
+    for _ in 0..ticks(10.0) {
+        m.step();
+    }
+    assert_eq!(m.player(A).unwrap().state.ammo, [5, 0, 0]);
 }

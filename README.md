@@ -44,10 +44,14 @@ beaten. If everyone is down, the run starts again from the first wave.
 
 | Enemy | |
 |---|---|
-| Cyber-ghoul (green) | Runs at you and claws. Step back when it raises its arms |
+| Cyber-ghoul (green) | Claws at you up close. You are faster: move back and shoot |
 | Cultist gunner (red halo) | Keeps its distance and fires bursts of nails |
 | Brute (furnace) | Slow and armored; its slam throws you, and walls do not stop it |
 
+The first waves are gentle: monsters do half damage at first and full damage from wave six.
+Arrows around the crosshair point at enemies out of view, red when one is close.
+
+The shotgun slowly refills to five shells, so you are never unarmed.
 Between waves you have twelve seconds, full health and fresh pickups.
 
 ## Play with others

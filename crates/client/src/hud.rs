@@ -188,7 +188,10 @@ fn show_status(
         None => time,
         Some(h) if !info.playing => format!("Wave {} of {WAVES}", h.wave),
         Some(h) if h.monsters == 0 => format!("Wave {} in {}", h.wave + 1, info.seconds_left),
-        Some(h) => format!("Wave {} of {WAVES}\n{} left", h.wave, h.monsters),
+        Some(h) => {
+            let enemies = if h.monsters == 1 { "enemy" } else { "enemies" };
+            format!("Wave {} of {WAVES}\n{} {enemies} left", h.wave, h.monsters)
+        }
     };
     write(&mut lines, Line::Clock, clock);
     let resting = info.horde.filter(|h| h.monsters == 0 && info.playing);

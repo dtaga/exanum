@@ -149,6 +149,10 @@ impl Match {
         self.players.iter().filter(|p| !p.is_monster())
     }
 
+    pub(crate) fn players_mut(&mut self) -> impl Iterator<Item = &mut Player> {
+        self.players.iter_mut()
+    }
+
     pub fn horde(&self) -> Option<&Horde> {
         self.horde.as_ref()
     }
@@ -207,7 +211,24 @@ impl Match {
     pub fn add_player(&mut self, id: PlayerId, name: String, is_bot: bool) {
         self.remove_player(id);
         let spawn = self.choose_spawn();
-        self.push_player(id, name, is_bot, PlayerState::spawn(spawn.pos, spawn.yaw));
+        self.push_player(id, name, is_bot, self.newcomer(spawn));
+    }
+
+    /// Someone who has just come in. The horde calls for more than a shotgun.
+    fn newcomer(&self, spawn: Spawn) -> PlayerState {
+        let mut p = PlayerState::spawn(spawn.pos, spawn.yaw);
+        if self.horde.is_some() {
+            p.ammo[Weapon::Nailgun as usize] = crate::horde::NAILS;
+        }
+        p
+    }
+
+    /// Scales what this player does to others.
+    fn fury(&self, player: &Player) -> f32 {
+        match &self.horde {
+            Some(horde) if player.is_monster() => crate::horde::fury(horde.wave),
+            _ => 1.0,
+        }
     }
 
     pub fn add_monster(&mut self, id: PlayerId, body: Body, pos: Vec3) {
@@ -256,6 +277,8 @@ impl Match {
             p.health = MAX_HEALTH;
             let shells = &mut p.ammo[Weapon::Shotgun as usize];
             *shells = (*shells).max(Weapon::Shotgun.stats().start_ammo);
+            let nails = &mut p.ammo[Weapon::Nailgun as usize];
+            *nails = (*nails).max(crate::horde::NAILS);
         }
     }
 
@@ -437,7 +460,8 @@ impl Match {
         pushes: &mut Vec<(usize, Vec3)>,
     ) {
         let attacker = self.players[shooter].id;
-        let scale = self.players[shooter].state.body.stats().weapon_damage;
+        let me = &self.players[shooter];
+        let scale = me.state.body.stats().weapon_damage * self.fury(me);
         let base = impact.weapon.stats().damage * scale;
         let mut hurt = |victim, amount| {
             hurts.push(Hurt {
@@ -494,7 +518,12 @@ impl Match {
                 && self.level.line_of_sight(me.state.eye(), p.state.eye())
             {
                 let (attacker, victim) = (Some(me.id), p.id);
-                hurts.push(Hurt { attacker, victim, amount: melee.damage, weapon: None });
+                hurts.push(Hurt {
+                    attacker,
+                    victim,
+                    amount: melee.damage * self.fury(me),
+                    weapon: None,
+                });
                 pushes.push((i, (to + Vec3::Y * 0.35) * melee.push));
             }
         }
@@ -589,6 +618,7 @@ impl Match {
 
     fn respawn(&mut self, index: usize) {
         let spawn = self.choose_spawn();
+        let new = self.newcomer(spawn);
         let p = &mut self.players[index];
         let old = std::mem::take(&mut p.state);
         p.state = PlayerState {
@@ -596,7 +626,7 @@ impl Match {
             shots: old.shots,
             shot_count: old.shot_count,
             spawn_count: old.spawn_count.wrapping_add(1),
-            ..PlayerState::spawn(spawn.pos, spawn.yaw)
+            ..new
         };
         p.history.clear();
     }

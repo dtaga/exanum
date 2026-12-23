@@ -7,9 +7,15 @@ use std::f32::consts::{PI, TAU};
 
 pub const WAVES: u32 = 10;
 pub const HORDE_PLAYERS: usize = 4;
-const FIRST_REST: u32 = ticks(6.0);
+/// Time to read what this is about.
+const FIRST_REST: u32 = ticks(14.0);
 const REST: u32 = ticks(12.0);
-const SPAWN_INTERVAL: u32 = ticks(0.7);
+/// Nails everyone has at least when a wave begins.
+pub(crate) const NAILS: u8 = 60;
+/// The shotgun refills by itself up to this many shells, one a second.
+const SPARE_SHELLS: u8 = 5;
+/// How much a bot counts for when a wave is measured out.
+const BOT_WORTH: f32 = 0.5;
 /// Monsters have this bit in their id; people never do.
 const MONSTER_ID: u64 = 1 << 62;
 /// A monster that has not attacked for this long is stuck somewhere.
@@ -27,6 +33,7 @@ pub struct Horde {
     /// Steps left of the break before the next wave.
     pub(crate) rest: u32,
     pub(crate) won: bool,
+    clock: u32,
     next_id: u64,
     brains: Vec<(PlayerId, MonsterBrain)>,
 }
@@ -50,13 +57,23 @@ impl Horde {
     }
 }
 
-/// What a wave is made of, in the order of arrival.
-pub fn wave_of(wave: u32, people: usize, rng: &mut Rng) -> Vec<Body> {
-    let share = 1.0 + 0.6 * (people.max(1) - 1) as f32;
+/// Share of their full damage that monsters do in a wave: half at first, all from the sixth.
+pub(crate) fn fury(wave: u32) -> f32 {
+    (0.4 + 0.1 * wave.max(1) as f32).min(1.0)
+}
+
+/// Steps between two arrivals; the first waves trickle in.
+fn spawn_interval(wave: u32) -> u32 {
+    ticks(0.7) + ticks(0.45) * 4u32.saturating_sub(wave)
+}
+
+/// What a wave is made of, in the order of arrival. `team` is the number of players.
+pub fn wave_of(wave: u32, team: f32, rng: &mut Rng) -> Vec<Body> {
+    let share = 1.0 + 0.6 * (team - 1.0).max(0.0);
     let count = |n: f32| (n * share).round() as usize;
     let n = wave as f32;
     let mut all = vec![Body::Ghoul; count(2.0 + 1.3 * n)];
-    all.extend(vec![Body::Gunner; count((n - 1.0) * 0.7)]);
+    all.extend(vec![Body::Gunner; count((n - 2.0).max(0.0) * 0.8)]);
     all.extend(vec![Body::Brute; count(((n - 1.0) / 3.0).floor())]);
     for i in (1..all.len()).rev() {
         all.swap(i, rng.index(i + 1));
@@ -82,7 +99,18 @@ impl Match {
         }
         // The empty one left behind keeps the match in horde mode meanwhile.
         let Some(mut horde) = self.horde.as_mut().map(std::mem::take) else { return false };
+        horde.clock += 1;
+        if horde.clock.is_multiple_of(ticks(1.0)) {
+            // Nobody is ever left without a shot.
+            for p in self.players_mut().filter(|p| !p.is_monster() && p.state.alive()) {
+                let shells = &mut p.state.ammo[Weapon::Shotgun as usize];
+                if *shells < SPARE_SHELLS {
+                    *shells += 1;
+                }
+            }
+        }
         let people = self.people().count();
+        let team = self.people().map(|p| if p.is_bot { BOT_WORTH } else { 1.0 }).sum();
         let alive = |p: &&Player| p.is_monster() && p.state.alive();
         let monsters = self.players().iter().filter(alive).count();
         let mut over = false;
@@ -92,7 +120,7 @@ impl Match {
             horde.rest -= 1;
             if horde.rest == 0 {
                 horde.wave += 1;
-                horde.waiting = wave_of(horde.wave, people, &mut self.rng);
+                horde.waiting = wave_of(horde.wave, team, &mut self.rng);
             }
         } else if horde.waiting.is_empty() && monsters == 0 {
             if horde.wave == WAVES {
@@ -114,7 +142,7 @@ impl Match {
                 let pos = self.monster_entrance(body);
                 self.add_monster(id, body, pos);
                 horde.brains.push((id, MonsterBrain::new(horde.next_id)));
-                horde.spawn_in = SPAWN_INTERVAL;
+                horde.spawn_in = spawn_interval(horde.wave);
             }
         }
         horde.brains.retain(|(id, _)| self.player(*id).is_some_and(|p| p.state.alive()));

@@ -9,6 +9,7 @@ mod audio;
 mod breakage;
 mod city;
 mod effects;
+mod hints;
 mod hud;
 mod menu;
 mod monsters;
@@ -52,6 +53,7 @@ fn main() {
             weather::plugin,
             audio::plugin,
             play::plugin,
+            hints::plugin,
             players::plugin,
             monsters::plugin,
             effects::plugin,
