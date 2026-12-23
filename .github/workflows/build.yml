@@ -71,11 +71,22 @@ jobs:
           compression-level: 0
 
       # These machines have no graphics card, so the picture is drawn by the processor.
-      - if: matrix.system == 'linux'
-        run: sudo apt-get install -y gdb libxkbcommon-x11-0 mesa-vulkan-drivers xvfb
       - name: Start the packed game
+        if: matrix.system != 'linux'
         timeout-minutes: 12
         run: tools/package/start.sh ${{ matrix.system }} started
+      # In a clean, newer Ubuntu: the software driver of 22.04 (llvmpipe with LLVM 15)
+      # never finishes one of the first frames, whichever effects are on. Built on 22.04
+      # all the same, so that the game starts on older systems too.
+      - name: Start the packed game in a newer Ubuntu
+        if: matrix.system == 'linux'
+        timeout-minutes: 15
+        run: >
+          docker run --rm --cap-add SYS_PTRACE -v "$PWD:/game" -w /game ubuntu:24.04 bash -c "
+          apt-get update -qq &&
+          DEBIAN_FRONTEND=noninteractive apt-get install -y -qq gdb libasound2t64 libudev1
+          libwayland-client0 libxkbcommon0 libxkbcommon-x11-0 mesa-vulkan-drivers procps xauth xvfb > /dev/null &&
+          tools/package/start.sh linux started"
       - if: always()
         uses: actions/upload-artifact@v4
         with:

@@ -31,7 +31,7 @@ if kill -0 $job 2>/dev/null; then
     echo "still running after $limit s" >>game.log
     if [ "$system" = linux ] && command -v gdb >/dev/null; then
         # What every part of it is waiting for.
-        sudo gdb -p "$(pgrep -nx exanum)" -batch -ex "thread apply all bt 14" >stuck.log 2>&1
+        gdb -p "$(pgrep -nx exanum)" -batch -ex "thread apply all bt 14" >stuck.log 2>&1
         grep -E "^(Thread|#)" stuck.log | cut -c1-200 | tail -400
         pkill -9 -x exanum
     fi
