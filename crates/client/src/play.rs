@@ -16,7 +16,14 @@ pub fn plugin(app: &mut App) {
     app.init_resource::<Look>()
         .add_systems(OnEnter(Screen::Game), |mut look: ResMut<Look>| *look = Look::default())
         .add_systems(OnExit(Screen::Game), stop_input)
-        .add_systems(Update, (hold_mouse, control.run_if(in_state(Screen::Game))).chain())
+        .add_systems(
+            Update,
+            (
+                hold_mouse.run_if(|| crate::clip::wanted().is_none()),
+                control.run_if(in_state(Screen::Game)),
+            )
+                .chain(),
+        )
         .add_systems(FixedLast, |mut look: ResMut<Look>| look.tapped = 0)
         .add_systems(
             PostUpdate,

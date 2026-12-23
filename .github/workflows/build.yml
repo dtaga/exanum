@@ -1,0 +1,107 @@
+# Tests and packs the game for every system. A tag such as v0.1.0 also makes a draft
+# release, which nobody sees until it is published by hand.
+name: Build
+on:
+  push:
+    branches: [main, launch-page]
+    tags: ["v*"]
+  pull_request:
+permissions:
+  contents: read
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+env:
+  CARGO_TERM_COLOR: never
+  CARGO_PROFILE_DEV_DEBUG: "false"
+
+jobs:
+  check:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.1 --profile minimal -c clippy -c rustfmt && rustup default 1.100.1
+      - run: sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev libxkbcommon-dev
+      - run: cargo fmt --check
+      - run: cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: mac, os: macos-latest }
+          - { system: windows, os: windows-latest }
+          - { system: linux, os: ubuntu-22.04 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup toolchain install 1.100.1 --profile minimal && rustup default 1.100.1
+      - if: matrix.system == 'linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev
+          libxkbcommon-dev libxkbcommon-x11-0 mesa-vulkan-drivers xvfb
+      - name: Test the rules
+        run: cargo test --release --locked -p qf-sim
+      - name: Test online play
+        run: cargo test --release --locked -p qf-server -p qf-net -- --test-threads=2
+      - name: Build
+        run: |
+          if [ ${{ matrix.system }} = mac ]; then
+            rustup target add x86_64-apple-darwin aarch64-apple-darwin
+            cargo build --release --locked -p qf-client --target aarch64-apple-darwin --target x86_64-apple-darwin
+          else
+            cargo build --release --locked -p qf-client -p qf-server
+          fi
+      - run: tools/package/package.sh ${{ matrix.system }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gothic-arena-${{ matrix.system }}
+          path: target/dist/gothic-arena-*
+          compression-level: 0
+      # These machines have no graphics card, so the picture is drawn by the processor.
+      - name: Start the packed game
+        timeout-minutes: 10
+        env:
+          RUST_LOG: info,wgpu=warn
+        run: |
+          mkdir shots
+          case ${{ matrix.system }} in
+            mac) "target/dist/mac/Gothic Arena.app/Contents/MacOS/gothic-arena" --shot shots > game.log 2>&1 || code=$? ;;
+            windows) target/dist/windows/gothic-arena/gothic-arena.exe --shot shots > game.log 2>&1 || code=$? ;;
+            linux) xvfb-run -a -s "-screen 0 1600x900x24" target/dist/linux/gothic-arena/gothic-arena --shot shots > game.log 2>&1 || code=$? ;;
+          esac
+          tail -40 game.log
+          adapter=$(grep -o 'AdapterInfo { name: "[^"]*"' game.log | head -1 || true)
+          count=$(find shots -name '*.png' | wc -l)
+          size=$(find shots -name '*.png' -size +300k | wc -l)
+          echo "::notice title=${{ matrix.system }} started::exit ${code:-0}, $count pictures, $size not blank, $adapter"
+          grep -E "ERROR|panicked" -A2 game.log | head -5 | sed 's/^/::warning::/' || true
+          [ "${code:-0}" = 0 ] && [ "$count" -gt 10 ]
+      - if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: started-${{ matrix.system }}
+          path: |
+            shots
+            game.log
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: gothic-arena-*
+          merge-multiple: true
+          path: dist
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --title "Gothic Arena $GITHUB_REF_NAME" --notes-file tools/package/notes.md
+        env:
+          GH_TOKEN: ${{ github.token }}

@@ -31,6 +31,8 @@ pub struct ServerConfig {
     /// Bots join until this many players are in the match.
     pub fill_to: usize,
     pub mode: Mode,
+    /// Arranges the match before every step, to film it.
+    pub director: Option<fn(&mut Match)>,
 }
 
 impl ServerConfig {
@@ -40,6 +42,7 @@ impl ServerConfig {
             addr: (Ipv4Addr::UNSPECIFIED, port).into(),
             fill_to: fill_to.min(MAX_PLAYERS),
             mode: Mode::Deathmatch,
+            director: None,
         }
     }
 
@@ -58,7 +61,8 @@ impl ServerConfig {
     /// Only for this computer, on any free port.
     pub fn solo(fill_to: usize) -> std::io::Result<Self> {
         let addr = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?.local_addr()?;
-        Ok(Self { addr, fill_to: fill_to.min(MAX_PLAYERS), mode: Mode::Deathmatch })
+        let fill_to = fill_to.min(MAX_PLAYERS);
+        Ok(Self { addr, fill_to, mode: Mode::Deathmatch, director: None })
     }
 }
 
@@ -294,8 +298,10 @@ type PlayerItem<'a> = (
     Option<(&'a ActionState<Input>, &'a OwnedBy)>,
 );
 
+#[allow(clippy::too_many_arguments)]
 fn run_match(
     mut game: ResMut<Game>,
+    config: Res<ServerConfig>,
     timeline: Res<LocalTimeline>,
     delays: Query<&InterpolationDelay>,
     mut players: Query<PlayerItem>,
@@ -318,6 +324,9 @@ fn run_match(
         game.rules.set_cmd(*id, cmd, 0.0);
     }
 
+    if let Some(direct) = config.director {
+        direct(&mut game.rules);
+    }
     let events = game.rules.step();
 
     for (player, mut state, info, _) in &mut players {

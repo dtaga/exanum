@@ -19,7 +19,7 @@ pub fn plugin(app: &mut App) {
 }
 
 #[derive(Component)]
-struct Hint;
+pub struct Hint;
 
 /// Points at an enemy that is out of view: up is ahead, down is behind.
 #[derive(Component)]

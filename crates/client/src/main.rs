@@ -2,12 +2,17 @@
 //!
 //! `qf-client` opens the menu. `--solo`, `--horde` and
 //! `--join <address>` skip it.
-//! `--shot <folder>` plays by itself for a moment and saves screenshots.
+//! `--shot <folder>` plays by itself for a moment and saves screenshots;
+//! `--clip <folder>` films a few staged scenes.
+
+// No console window behind the game on Windows.
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod art;
 mod audio;
 mod breakage;
 mod city;
+mod clip;
 mod effects;
 mod hints;
 mod hud;
@@ -60,6 +65,7 @@ fn main() {
             hud::plugin,
             menu::plugin,
             shot::plugin,
+            clip::plugin,
         ))
         .run();
 }

@@ -3,6 +3,10 @@
 A fast, networked arena shooter in Rust: rocket jumps, strafe jumping and vaulting,
 set in the cathedral district of a rain-soaked gothic megacity.
 
+![Rocket-jumping through a stained-glass window, blasting through a wall and fighting the horde](docs/images/gameplay.webp)
+
+*Filmed in the game, with staged starts and scripted moves.*
+
 ![The cathedral square at night in the rain, lit by stained glass and neon](docs/images/cathedral.jpg)
 
 | | |
@@ -110,8 +114,11 @@ cargo test --workspace
 
 `qf-client --shot <folder>` plays by itself for half a minute and saves screenshots;
 add `--horde-only` for the horde, and `--idle` to stand still and die.
+`tools/make_clip.sh <empty folder>` films the clip at the top of this page.
 
 Breakable pieces are listed in `Level::cathedral` (`crates/sim/src/level.rs`), at most 32.
 Bots learn the routes through them by themselves, from the waypoints on either side.
+
+Want to help? See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Design and plan: [`docs/superpowers`](docs/superpowers).

@@ -18,13 +18,15 @@ pub fn plugin(app: &mut App) {
     app.add_systems(Startup, load).add_systems(Update, finish.run_if(resource_exists::<Loading>));
 }
 
-/// The assets lie next to the program when it is shipped, and in the project before that.
+/// The assets lie next to the program when it is shipped, or in the resources of a Mac
+/// app, and in the project before that.
 pub fn folder() -> String {
-    let shipped = std::env::current_exe().ok().and_then(|p| Some(p.parent()?.join("assets")));
-    let folder = match shipped {
-        Some(folder) if folder.is_dir() => folder,
-        _ => PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets")),
-    };
+    let program = std::env::current_exe().unwrap_or_default();
+    let shipped = ["assets", "../Resources/assets"].map(|f| program.with_file_name(f));
+    let folder = shipped
+        .into_iter()
+        .find(|f| f.is_dir())
+        .unwrap_or_else(|| PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/assets")));
     folder.to_string_lossy().into_owned()
 }
 

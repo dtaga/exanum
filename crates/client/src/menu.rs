@@ -78,7 +78,12 @@ fn begin(start: Start, name: String, world: &mut World) -> Result<Session, Strin
     let addr = match start {
         Start::Solo(mode) => {
             let config = ServerConfig::solo(PLAYERS).map_err(|e| e.to_string())?;
-            host(with_mode(config, mode), &mut session)?
+            let mut config = with_mode(config, mode);
+            if crate::clip::wanted().is_some() {
+                config.fill_to = 1;
+                config.director = Some(crate::clip::direct);
+            }
+            host(config, &mut session)?
         }
         Start::Host(mode) => {
             let config = ServerConfig::public(DEFAULT_PORT, PLAYERS);
