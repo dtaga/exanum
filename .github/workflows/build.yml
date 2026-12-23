@@ -43,7 +43,14 @@ jobs:
       - if: matrix.system == 'linux'
         run: >
           sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libwayland-dev
-          libxkbcommon-dev libxkbcommon-x11-0 mesa-vulkan-drivers xvfb
+          libxkbcommon-dev
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            target
+          key: ${{ matrix.system }}-${{ hashFiles('Cargo.lock') }}-${{ github.run_id }}
+          restore-keys: ${{ matrix.system }}-${{ hashFiles('Cargo.lock') }}-
       - name: Test the rules
         run: cargo test --release --locked -p qf-sim
       - name: Test online play
@@ -56,42 +63,69 @@ jobs:
           else
             cargo build --release --locked -p qf-client -p qf-server
           fi
-      - run: tools/package/package.sh ${{ matrix.system }}
+      - run: rm -rf target/dist && tools/package/package.sh ${{ matrix.system }}
       - uses: actions/upload-artifact@v4
         with:
           name: exanum-${{ matrix.system }}
           path: target/dist/exanum-*
           compression-level: 0
-      # These machines have no graphics card, so the picture is drawn by the processor.
+
+  # These machines have no graphics card, so the picture is drawn by the processor.
+  start:
+    needs: build
+    if: always()
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { system: mac, os: macos-latest }
+          - { system: windows, os: windows-latest }
+          - { system: linux, os: ubuntu-22.04 }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: exanum-${{ matrix.system }}
+      - if: matrix.system == 'linux'
+        run: >
+          sudo apt-get update && sudo apt-get install -y libasound2 libudev1 libwayland-client0
+          libxkbcommon0 libxkbcommon-x11-0 mesa-vulkan-drivers xvfb
       - name: Start the packed game
-        timeout-minutes: 10
-        env:
-          RUST_LOG: info,wgpu=warn
+        timeout-minutes: 8
         run: |
           mkdir shots
+          code=0
           case ${{ matrix.system }} in
-            mac) "target/dist/mac/Exanum.app/Contents/MacOS/exanum" --shot shots > game.log 2>&1 || code=$? ;;
-            windows) target/dist/windows/exanum/exanum.exe --shot shots > game.log 2>&1 || code=$? ;;
-            linux) xvfb-run -a -s "-screen 0 1600x900x24" target/dist/linux/exanum/exanum --shot shots > game.log 2>&1 || code=$? ;;
+            mac) ditto -x -k exanum-mac.zip . && Exanum.app/Contents/MacOS/exanum --shot shots --smoke > game.log 2>&1 || code=$? ;;
+            windows) 7z x -bso0 exanum-windows.zip && exanum/exanum.exe --shot shots --smoke > game.log 2>&1 || code=$? ;;
+            linux) tar xzf exanum-linux.tar.gz && xvfb-run -a -s "-screen 0 1600x900x24" exanum/exanum --shot shots --smoke > game.log 2>&1 || code=$? ;;
           esac
-          tail -40 game.log
-          adapter=$(grep -o 'AdapterInfo { name: "[^"]*"' game.log | head -1 || true)
-          count=$(find shots -name '*.png' | wc -l)
-          size=$(find shots -name '*.png' -size +300k | wc -l)
-          echo "::notice title=${{ matrix.system }} started::exit ${code:-0}, $count pictures, $size not blank, $adapter"
-          grep -E "ERROR|panicked" -A2 game.log | head -5 | sed 's/^/::warning::/' || true
-          [ "${code:-0}" = 0 ] && [ "$count" -gt 10 ]
+          sed -E 's/\x1b\[[0-9;]*m//g' game.log > plain.log
+          tail -60 plain.log
+          adapter=$(grep -oE 'AdapterInfo \{ name: "[^"]*"' plain.log | head -1 || true)
+          fps=$(grep -oE '[0-9]+ frames per second' plain.log | tail -1 || true)
+          sizes=$(ls -l shots | awk 'NR>1 {printf "%s ", $5}')
+          count=$(ls shots | wc -l)
+          echo "::notice title=${{ matrix.system }} started::exit $code, $count pictures of $sizes bytes, $fps, $adapter"
+          # A late input only means that this machine is slow.
+          grep -E "ERROR|WARN|panicked|creenshot" plain.log | grep -v server_late_input | cut -c1-300 | sort | uniq -c | head -8 | sed 's/^/::warning::/' || true
+          # A blank picture is only a few thousand bytes.
+          drawn=$(find shots -type f -size +50k | wc -l)
+          [ "$code" = 0 ] && [ "$count" -eq 4 ] && [ "$drawn" -eq 4 ]
       - if: always()
         uses: actions/upload-artifact@v4
         with:
           name: started-${{ matrix.system }}
           path: |
             shots
-            game.log
+            plain.log
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [check, build]
+    needs: [check, build, start]
     runs-on: ubuntu-latest
     permissions:
       contents: write

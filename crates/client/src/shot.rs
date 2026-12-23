@@ -20,9 +20,18 @@ use qf_sim::{Body, FIRE, JUMP, Mode, PlayerCmd, PlayerState};
 use std::f32::consts::PI;
 use std::path::PathBuf;
 
+fn option(name: &str) -> bool {
+    std::env::args().any(|a| a == name)
+}
+
 pub fn plugin(app: &mut App) {
     let mut args = std::env::args().skip_while(|a| a != "--shot").skip(1);
     let Some(folder) = args.next() else { return };
+    if option("--smoke") {
+        app.add_systems(Startup, |mut window: Single<&mut Window, With<PrimaryWindow>>| {
+            window.resolution.set(480.0, 270.0);
+        });
+    }
     app.insert_resource(Folder(folder.into()))
         .add_plugins(FrameTimeDiagnosticsPlugin::default())
         .init_resource::<Fixed>()
@@ -108,6 +117,18 @@ enum Step {
 
 #[derive(Component)]
 struct Posed;
+
+/// With `--smoke` after the folder: does the game start, draw and play at all? Small and
+/// short, because the machines that test every change have no graphics card.
+const SMOKE_SCRIPT: &[(f32, Step)] = &[
+    (3.0, Step::Shot),
+    (6.0, Step::Horde),
+    (16.0, Step::Shot),
+    (24.0, Step::Shot),
+    (32.0, Step::Shot),
+    // At a few frames per second the last picture takes a while to arrive.
+    (45.0, Step::Quit),
+];
 
 /// With `--horde-only` after the folder: just the horde.
 const HORDE_SCRIPT: &[(f32, Step)] = &[
@@ -246,7 +267,11 @@ fn direct(
     mut shots: Local<usize>,
 ) {
     let (window, size) = *window;
-    let script = if std::env::args().any(|a| a == "--horde-only") { HORDE_SCRIPT } else { SCRIPT };
+    let script = match () {
+        _ if option("--smoke") => SMOKE_SCRIPT,
+        _ if option("--horde-only") => HORDE_SCRIPT,
+        _ => SCRIPT,
+    };
     let Some((at, step)) = script.get(*next) else { return };
     if time.elapsed_secs() < *at {
         return;
@@ -331,7 +356,7 @@ fn act(
     }
     look.mouse_held = true;
     // With `--idle` it stands still, to see what dying looks like.
-    if std::env::args().any(|a| a == "--idle") {
+    if option("--idle") {
         return;
     }
     let Ok(me) = me.single() else { return };
