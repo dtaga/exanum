@@ -251,11 +251,7 @@ fn show_menu(mut commands: Commands) {
         ..default()
     };
     commands.spawn((DespawnOnExit(Screen::Menu), column)).with_children(|menu| {
-        menu.spawn(text("GOTHIC ARENA", 72.0, PALE));
-        menu.spawn((
-            text("working title", 18.0, DIM),
-            Node { margin: px(24).bottom(), ..default() },
-        ));
+        menu.spawn((text("EXANUM", 72.0, PALE), Node { margin: px(24).bottom(), ..default() }));
         menu.spawn(text("Your name", 15.0, DIM));
         menu.spawn((NameField, input("Player")));
         menu.spawn((

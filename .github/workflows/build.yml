@@ -59,8 +59,8 @@ jobs:
       - run: tools/package/package.sh ${{ matrix.system }}
       - uses: actions/upload-artifact@v4
         with:
-          name: gothic-arena-${{ matrix.system }}
-          path: target/dist/gothic-arena-*
+          name: exanum-${{ matrix.system }}
+          path: target/dist/exanum-*
           compression-level: 0
       # These machines have no graphics card, so the picture is drawn by the processor.
       - name: Start the packed game
@@ -70,9 +70,9 @@ jobs:
         run: |
           mkdir shots
           case ${{ matrix.system }} in
-            mac) "target/dist/mac/Gothic Arena.app/Contents/MacOS/gothic-arena" --shot shots > game.log 2>&1 || code=$? ;;
-            windows) target/dist/windows/gothic-arena/gothic-arena.exe --shot shots > game.log 2>&1 || code=$? ;;
-            linux) xvfb-run -a -s "-screen 0 1600x900x24" target/dist/linux/gothic-arena/gothic-arena --shot shots > game.log 2>&1 || code=$? ;;
+            mac) "target/dist/mac/Exanum.app/Contents/MacOS/exanum" --shot shots > game.log 2>&1 || code=$? ;;
+            windows) target/dist/windows/exanum/exanum.exe --shot shots > game.log 2>&1 || code=$? ;;
+            linux) xvfb-run -a -s "-screen 0 1600x900x24" target/dist/linux/exanum/exanum --shot shots > game.log 2>&1 || code=$? ;;
           esac
           tail -40 game.log
           adapter=$(grep -o 'AdapterInfo { name: "[^"]*"' game.log | head -1 || true)
@@ -99,9 +99,9 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: gothic-arena-*
+          pattern: exanum-*
           merge-multiple: true
           path: dist
-      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --title "Gothic Arena $GITHUB_REF_NAME" --notes-file tools/package/notes.md
+      - run: gh release create "$GITHUB_REF_NAME" dist/* --draft --title "Exanum $GITHUB_REF_NAME" --notes-file tools/package/notes.md
         env:
           GH_TOKEN: ${{ github.token }}

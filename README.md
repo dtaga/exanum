@@ -1,7 +1,9 @@
-# Gothic Arena (working title)
+# Exanum
 
 A fast, networked arena shooter in Rust: rocket jumps, strafe jumping and vaulting,
 set in the cathedral district of a rain-soaked gothic megacity.
+
+Website: [exanum.com](https://exanum.com)
 
 ![Rocket-jumping through a stained-glass window, blasting through a wall and fighting the horde](docs/images/gameplay.webp)
 

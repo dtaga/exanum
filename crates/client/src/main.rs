@@ -37,7 +37,7 @@ pub enum Screen {
 
 fn main() {
     let window = Window {
-        title: "Gothic Arena (working title)".into(),
+        title: "Exanum".into(),
         resolution: (1600, 900).into(),
         present_mode: PresentMode::AutoNoVsync,
         ..default()

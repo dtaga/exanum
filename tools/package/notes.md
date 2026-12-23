@@ -2,9 +2,9 @@ An early version: deathmatch with bots or online, and co-op Horde for one to fou
 
 | System | Download | How to start |
 |---|---|---|
-| Mac (12 or newer) | `gothic-arena-mac.zip` | Unzip and open **Gothic Arena** |
-| Windows (64-bit) | `gothic-arena-windows.zip` | Unzip everything, then run `gothic-arena.exe` |
-| Linux (64-bit, Vulkan) | `gothic-arena-linux.tar.gz` | Unpack, then run `./gothic-arena` |
+| Mac (12 or newer) | `exanum-mac.zip` | Unzip and open **Exanum** |
+| Windows (64-bit) | `exanum-windows.zip` | Unzip everything, then run `exanum.exe` |
+| Linux (64-bit, Vulkan) | `exanum-linux.tar.gz` | Unpack, then run `./exanum` |
 
 **The first start:** the game is not signed with a paid certificate, so your computer will warn you.
 On a Mac, try to open it once, then go to System Settings > Privacy & Security and choose **Open Anyway**.
